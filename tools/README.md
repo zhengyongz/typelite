@@ -2,13 +2,13 @@
 
 均为 Python 3 标准库脚本（零第三方依赖），一次生成、结果入库 dict/。
 
-| 脚本 | 阶段 | 职责 |
+| 脚本 | 阶段 | 状态 |
 |---|---|---|
-| `import_rime.py`（待建） | 1 (T-002) | 从 `KyleBing/rime-wubi86-jidian`（Apache-2.0）提取五笔 86 单字/词组码表，转为本项目 TSV；**必须断言**：词组编码长度==4、单字编码长度 1~4、单字多码行保留（`工 a`/`工 aaa` 并存）；输出归一化频度统计供频度锚点对齐（dict/README.md 频度语义） |
-| `build_pinyin.py`（待建） | 1 (T-003) | 从开源词频数据整理拼音词条与全量音节表（约 410 音节），频度归一到与五笔表同一量纲（锚点对齐规则见 dict/README.md） |
-| `qq_wubi_export.py`（待建） | 持续 (T-040) | QQ五笔用户词库导出文件 → 本项目用户词典格式（存量自造词迁移） |
+| `import_rime.py` | T-002/T-003 | ✅ 已建（2026-12-04）：从 `KyleBing/rime-wubi86-jidian`（实测 MIT）导入五笔与 AOSP 拼音数据。用法：先 `git clone --depth 1 https://github.com/KyleBing/rime-wubi86-jidian.git .temp/`，再 `python3 tools/import_rime.py`（`--no-district` 可排除行政区域词库）。断言：词组码恒 4 / 单字码 1~4 / 同字多码保留 / 脏行跳过超 1% 即整体失败 |
+| `build_pinyin.py` | —— | ⛔ 不再需要（拼音词表与音节表由 import_rime.py 同源产出） |
+| `qq_wubi_export.py` | T-040 | ⏳ 待建：QQ五笔用户词库导出 → 本项目用户词典格式（T-008 落地后做） |
 
 原则：
 
-- 源数据（极点码表原始文件等）不入本仓库，脚本记录来源 URL 与提取规则即可，保证任何人可重现生成结果。
-- 导入脚本对不规则数据**报错拒绝**而非静默修正（长度断言见 dict/README.md）。
+- 源数据（极点仓库 clone 等）不入本仓库（.gitignore 已含 .temp/），脚本记录来源与提取规则，任何人可重现。
+- 导入脚本对不规则数据**跳过并告警**（超 1% 判系统性失败），不做静默修正。

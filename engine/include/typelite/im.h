@@ -24,6 +24,9 @@
  *   7. 删除 TLA_PASS_THROUGH：直通语义只由返回值 false 表达（单一信号源）
  *   8. comment 固定格式约定（平台层必须按格式解析，不得猜测）
  *   9. z 键引导拼音反查语义写进契约（详见 docs/mixed-input.md）
+ *
+ * v2 → v2.1（2026-12-04）：新增 TLA_COMMIT_PASS（标点顶首选：上屏
+ * 且本键转发）——真实码表导入后实现阶段 1 时发现的必要动作。
  */
 #ifndef TYPELITE_IM_H
 #define TYPELITE_IM_H
@@ -62,11 +65,14 @@ enum {
 
 /* 引擎对一次按键的动作指令（告诉平台层接下来做什么）。
  * 注意 v2 起没有 TLA_PASS_THROUGH：引擎不处理该键仅由 tl_key 的
- * 返回值 false 表达，action 不再承载该语义。 */
+ * 返回值 false 表达，action 不再承载该语义。
+ * v2.1 新增 TLA_COMMIT_PASS：标点/符号顶首选场景——上屏 commit_text
+ * 【且本键同时原样转发】给应用程序。 */
 typedef enum {
     TLA_NOTHING = 0,   /* 不上屏：仅按 TLResult 更新编码区/候选窗显示 */
     TLA_COMMIT,        /* 上屏 commit_text，编码区保留（连续上屏场景） */
-    TLA_COMMIT_CLEAR   /* 上屏 commit_text 并清空编码区（完成一次输入） */
+    TLA_COMMIT_CLEAR,  /* 上屏 commit_text 并清空编码区（完成一次输入） */
+    TLA_COMMIT_PASS    /* 上屏 commit_text 且本键原样转发应用（标点顶首选） */
 } TLAction;
 
 /* 当前输入模式（混输判定结果，编码区显示与候选分组的依据）。

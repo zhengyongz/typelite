@@ -1,9 +1,8 @@
 /*
- * test_engine_stub.cpp —— 阶段 0：接口契约与存根行为（ABI v2）
- * 这些用例在阶段 1 引擎实装后继续有效（契约不随实现变化）。
+ * test_engine_stub.cpp —— C ABI 契约用例（ABI v2.1，引擎实装后依然有效）
  *
- * 本文件覆盖审查 R-108 指出的用例缺口：
- * tl_key 在【任何调用路径】之后 out 都必须是确定值（含 svc==NULL）。
+ * 覆盖：参数校验、全路径覆写（含失败路径）、NULL 安全、返回值单一信号源。
+ * 本文件使用空表模式（tl_open(".",".")，无 dict 文件）——契约与数据无关。
  */
 #include <typelite/im.h>
 
@@ -20,35 +19,50 @@ static int g_fail = 0;
         }                                                                      \
     } while (0)
 
+static bool valid_action(TLAction a)
+{
+    return a == TLA_NOTHING || a == TLA_COMMIT || a == TLA_COMMIT_CLEAR ||
+           a == TLA_COMMIT_PASS;
+}
+
+static bool valid_mode(TLMode m)
+{
+    return m == TL_MODE_NONE || m == TL_MODE_WUBI || m == TL_MODE_PINYIN ||
+           m == TL_MODE_LOOKUP;
+}
+
 int run_engine_stub_tests(void)
 {
-    puts("[engine-stub] 生命周期与输出契约（ABI v2）");
+    puts("[engine] C ABI 契约（空表模式）");
 
-    /* tl_open 拒绝非法参数（user_dir 与 data_dir 缺一不可，R-106） */
+    /* tl_open 拒绝非法参数（user_dir 与 data_dir 缺一不可） */
     CHECK(tl_open(nullptr, nullptr) == nullptr);
     CHECK(tl_open("", "") == nullptr);
     CHECK(tl_open(".", nullptr) == nullptr);
     CHECK(tl_open(nullptr, ".") == nullptr);
 
-    /* 正常开/关 */
+    /* 正常开/关（空表模式：目录有效但无数据文件 → 可运行） */
     TLService *svc = tl_open(".", ".");
     CHECK(svc != nullptr);
 
-    /* 契约 A：TLResult 由引擎全量覆写 —— 以脏数据进入验证 */
+    /* 契约 A：任何路径全量覆写 —— 脏数据进入 */
     TLResult r;
     memset(&r, 0xAB, sizeof(r));
-    CHECK(tl_key(svc, 'w', 0, &r) == false); /* 存根：一切按键直通 */
+    const bool handled = tl_key(svc, 'w', 0, &r);
+    CHECK(valid_action(r.action)); /* 无论 true/false，action 必为合法枚举 */
+    CHECK(valid_mode(r.mode));
+    CHECK(r.candidate_count >= 0 && r.candidate_count <= TL_MAX_CANDIDATES);
+    CHECK(r.highlighted >= 0 && r.highlighted < TL_MAX_CANDIDATES);
+    CHECK(r.commit_text[0] == '\0'); /* 空表：无上屏 */
+    /* 空表模式引擎完全让路（inert）：字母直通，out 仍为确定值 */
+    CHECK(handled == false);
     CHECK(r.action == TLA_NOTHING);
-    CHECK(r.mode == TL_MODE_NONE);
-    CHECK(r.candidate_count == 0);
-    CHECK(r.allow_direct_commit == false);
-    CHECK(r.commit_text[0] == '\0');
-    CHECK(r.preedit[0] == '\0');
 
-    /* 契约 B（R-108）：svc==NULL 的失败路径同样全量覆写 out */
+    /* 契约 B：svc==NULL 失败路径同样全量覆写 */
     memset(&r, 0xAB, sizeof(r));
     CHECK(tl_key(nullptr, 'a', 0, &r) == false);
     CHECK(r.action == TLA_NOTHING);
+    CHECK(r.mode == TL_MODE_NONE);
     CHECK(r.candidate_count == 0);
     CHECK(r.commit_text[0] == '\0');
     CHECK(r.preedit[0] == '\0');
@@ -57,9 +71,20 @@ int run_engine_stub_tests(void)
         CHECK(r.candidates[i].comment[0] == '\0');
     }
 
-    /* 契约 C：out==NULL 安全（不覆写任何内存，直接返回 false） */
+    /* 契约 C：out==NULL 安全 */
     CHECK(tl_key(svc, 'a', 0, nullptr) == false);
     CHECK(tl_key(nullptr, 'a', 0, nullptr) == false);
+
+    /* 修饰键组合直通（L2 收敛：直通只由返回值表达） */
+    memset(&r, 0xAB, sizeof(r));
+    CHECK(tl_key(svc, 'a', TLM_SHIFT, &r) == false);
+    CHECK(tl_key(svc, 'a', TLM_CTRL, &r) == false);
+
+    /* 空表模式行为：空闲时控制键直通 */
+    CHECK(tl_key(svc, TLK_SPACE, 0, &r) == false);
+    CHECK(tl_key(svc, TLK_BACKSPACE, 0, &r) == false);
+    CHECK(tl_key(svc, TLK_ESCAPE, 0, &r) == false);
+    CHECK(tl_key(svc, TLK_ENTER, 0, &r) == false);
 
     /* NULL 安全 */
     tl_close(nullptr); /* 不得崩溃 */

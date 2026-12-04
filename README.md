@@ -3,7 +3,7 @@
 自用五笔 86 · 拼音混输入法 · Windows / macOS / Linux —— 小巧、无广告、零联网。
 
 > **一个输入框**：默认按五笔打（快），忘了码就在同一个窗里用拼音打（不丢状态、不切换）。
-> 状态：阶段 0（骨架 + 审查修复已落盘）。台账：[STATE.md](STATE.md) · [TASKS.md](TASKS.md) · [DEVLOG.md](DEVLOG.md)
+> 状态：阶段 1 进行中（引擎核心首版已通：真实极点数据 + 混输裁决 + imrepl 真打字）。台账：[STATE.md](STATE.md) · [TASKS.md](TASKS.md) · [DEVLOG.md](DEVLOG.md)
 
 ## 架构
 
