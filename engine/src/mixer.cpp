@@ -8,6 +8,7 @@
  */
 #include "mixer.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace tl {
@@ -16,11 +17,25 @@ namespace tl {
 
 void Mixer::push(const Cand &c, std::vector<Cand> &out) const
 {
+    /* 屏蔽词过滤（T-008 删词/屏蔽） */
+    if (user_->is_blocked(c.text))
+        return;
     /* 同 text 去重：保留先入者（tier 更高者先收集） */
     for (const Cand &e : out)
         if (e.text == c.text)
             return;
     out.push_back(c);
+}
+
+void Mixer::apply_user(std::vector<Cand> &tier) const
+{
+    /* 学习加成（mixed-input §4）：score × (1 + λ·user_freq)，层内降序 */
+    const float lambda = static_cast<float>(cfg_->user_lambda);
+    for (Cand &c : tier)
+        c.score *= static_cast<float>(1.0 +
+                     static_cast<double>(lambda) * user_->freq_norm(c.text));
+    std::stable_sort(tier.begin(), tier.end(),
+                     [](const Cand &a, const Cand &b) { return a.score > b.score; });
 }
 
 void Mixer::build_wubi_pinyin(TLResult *out)
@@ -39,7 +54,7 @@ void Mixer::build_wubi_pinyin(TLResult *out)
             c.comment = (short_code ? "W简:" : "W:") + raw_;
             c.source = TLC_SRC_WUBI;
             c.match = TLC_MATCH_EXACT;
-            c.score = e.norm * (1.0F + USER_LAMBDA * 0.0F);
+            c.score = e.norm; /* 学习加成由 apply_user 统一乘入 */
             push(c, t1);
         }
     }
@@ -62,10 +77,10 @@ void Mixer::build_wubi_pinyin(TLResult *out)
         }
     }
 
-    /* tier 3：前缀（五笔 + 拼音，各限量） */
+    /* tier 3：前缀（五笔 + 拼音，各限量；限额可配） */
     std::vector<Entry> wpre, ppre;
-    dict_->wubi_prefix(raw_, 5, wpre);
-    dict_->pinyin_prefix(raw_, 4, ppre);
+    dict_->wubi_prefix(raw_, static_cast<size_t>(cfg_->wubi_prefix_n), wpre);
+    dict_->pinyin_prefix(raw_, static_cast<size_t>(cfg_->pinyin_prefix_n), ppre);
     for (const Entry &e : wpre) {
         Cand c;
         c.text = e.text;
@@ -84,13 +99,10 @@ void Mixer::build_wubi_pinyin(TLResult *out)
         c.score = e.norm * 0.5F;
         push(c, t3);
     }
-    /* 前缀层層内按 score 降序 */
-    for (size_t i = 1; i < t3.size(); ++i)
-        for (size_t j = i; j > 0 && t3[j - 1].score < t3[j].score; --j) {
-            Cand tmp = t3[j - 1];
-            t3[j - 1] = t3[j];
-            t3[j] = tmp;
-        }
+    /* 各层内：学习加成 + score 降序 */
+    apply_user(t1);
+    apply_user(t2);
+    apply_user(t3);
 
     /* 组装：tier1 → tier2 → tier3，BOTH 标记 */
     std::vector<Cand> all;
@@ -148,7 +160,7 @@ void Mixer::build_pinyin_only(TLResult *out)
     /* len >= 5 混输延长，或五笔不成立，或 z 开头且可作拼音解释 */
     out->mode = TL_MODE_PINYIN;
 
-    std::vector<Cand> all;
+    std::vector<Cand> t_ex, t_pre;
     const std::vector<Entry> *pe = dict_->pinyin_exact(raw_);
     if (pe) {
         for (const Entry &e : *pe) {
@@ -163,11 +175,11 @@ void Mixer::build_pinyin_only(TLResult *out)
             c.source = TLC_SRC_PINYIN;
             c.match = TLC_MATCH_EXACT;
             c.score = e.norm;
-            push(c, all);
+            push(c, t_ex);
         }
     }
     std::vector<Entry> ppre;
-    dict_->pinyin_prefix(raw_, 6, ppre);
+    dict_->pinyin_prefix(raw_, static_cast<size_t>(cfg_->pinyin_prefix_n), ppre);
     for (const Entry &e : ppre) {
         Cand c;
         c.text = e.text;
@@ -179,8 +191,17 @@ void Mixer::build_pinyin_only(TLResult *out)
         c.source = TLC_SRC_PINYIN;
         c.match = TLC_MATCH_PREFIX;
         c.score = e.norm * 0.5F;
-        push(c, all);
+        push(c, t_pre);
     }
+    /* 层内：学习加成 + 降序；精确层在前（前缀层不越层） */
+    apply_user(t_ex);
+    apply_user(t_pre);
+    std::vector<Cand> all;
+    all.reserve(t_ex.size() + t_pre.size());
+    for (const Cand &c : t_ex)
+        all.push_back(c);
+    for (const Cand &c : t_pre)
+        all.push_back(c);
 
     int n = 0;
     for (const Cand &c : all) {
@@ -228,7 +249,7 @@ void Mixer::build_lookup(TLResult *out)
         return;
     }
 
-    std::vector<Cand> all;
+    std::vector<Cand> t_ex, t_pre;
     const std::vector<Entry> *pe = dict_->pinyin_exact(body);
     if (pe) {
         for (const Entry &e : *pe) {
@@ -245,12 +266,12 @@ void Mixer::build_lookup(TLResult *out)
             c.score = e.norm;
             if (e.text.size() == 3) /* 反查以单字为主，词组垫后 */
                 c.score += 1.0F;
-            push(c, all);
+            push(c, t_ex);
         }
     } else {
         /* 未输完整：前缀候选提示 */
         std::vector<Entry> ppre;
-        dict_->pinyin_prefix(body, 6, ppre);
+        dict_->pinyin_prefix(body, static_cast<size_t>(cfg_->pinyin_prefix_n), ppre);
         for (const Entry &e : ppre) {
             Cand c;
             c.text = e.text;
@@ -264,9 +285,17 @@ void Mixer::build_lookup(TLResult *out)
             c.score = e.norm * 0.5F;
             if (e.text.size() == 3)
                 c.score += 1.0F;
-            push(c, all);
+            push(c, t_pre);
         }
     }
+    apply_user(t_ex);
+    apply_user(t_pre);
+    std::vector<Cand> all;
+    all.reserve(t_ex.size() + t_pre.size());
+    for (const Cand &c : t_ex)
+        all.push_back(c);
+    for (const Cand &c : t_pre)
+        all.push_back(c);
 
     int n = 0;
     for (const Cand &c : all) {
@@ -341,6 +370,7 @@ bool Mixer::commit_candidate(int idx, TLResult *out, TLAction action)
     std::strncpy(out->commit_text, c.text, sizeof(out->commit_text) - 1);
     out->commit_text[sizeof(out->commit_text) - 1] = '\0';
     out->action = action;
+    user_->learn(c.text); /* 词频自学习（T-008；被屏蔽词不入账） */
     raw_.clear();
     highlight_ = 0;
     out->candidate_count = 0;
@@ -361,9 +391,9 @@ bool Mixer::key(uint32_t key, uint32_t mods, TLResult *out)
     if (dict_->empty())
         return false;
 
-    /* 字母：追加编码（超过上限吞掉） */
+    /* 字母：追加编码（超过上限吞掉；上限可配） */
     if (key >= 'a' && key <= 'z') {
-        if (raw_.size() < RAW_MAX)
+        if (raw_.size() < cfg_->max_raw)
             raw_.push_back(static_cast<char>(key));
         rebuild(out);
         return true; /* even if swallowed at cap: 编码串封顶不越界 */
@@ -430,8 +460,8 @@ bool Mixer::key(uint32_t key, uint32_t mods, TLResult *out)
         return true;
     }
 
-    /* ; 与 ' 选二三候选（QQ五笔习惯） */
-    if (key == ';' || key == '\'') {
+    /* ; 与 ' 选二三候选（QQ五笔习惯；select_semicolon=false 时转标点规则） */
+    if ((key == ';' || key == '\'') && cfg_->select_semicolon) {
         if (raw_.empty())
             return false;
         rebuild(out);
@@ -469,9 +499,11 @@ bool Mixer::key(uint32_t key, uint32_t mods, TLResult *out)
         return !raw_.empty();
     }
 
-    /* 其余可打印 ASCII（标点/符号等）：编码区非空 → 顶首选上屏并转发本键 */
+    /* 其余可打印 ASCII（标点/符号等）：
+     * commit_on_punct=true 且编码区非空 → 顶首选上屏并转发本键；
+     * commit_on_punct=false → 直通（编码区保留，可继续输码） */
     if (key >= 0x21 && key <= 0x7E) {
-        if (raw_.empty())
+        if (raw_.empty() || !cfg_->commit_on_punct)
             return false;
         rebuild(out);
         if (out->candidate_count > 0) {

@@ -8,6 +8,7 @@
 /* 各测试文件提供的入口 */
 extern int run_engine_stub_tests(void);
 extern int run_mixer_tests(void);
+extern int run_user_tests(void);
 
 int main(void)
 {
@@ -15,6 +16,7 @@ int main(void)
 
     fail += run_engine_stub_tests();
     fail += run_mixer_tests();
+    fail += run_user_tests();
 
     puts("----------------------------------------");
     printf("冒烟测试: %s（%d 项失败）\n", fail == 0 ? "全部通过 ✅" : "存在失败 ❌", fail);

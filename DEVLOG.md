@@ -2,6 +2,19 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-04（深夜）· 阶段 1 收口：用户词典 + 配置系统 + 长文验收（T-008/009/011）
+
+- **新模块**：json.{h,cpp}（零依赖 mini-JSON：递归下降、深度上限 24、\uXXXX 含代理对、原子写盘工具）、config.{h,cpp}、user_dict.{h,cpp}（learn/custom/blocked 三段式，4096 条 LRU 淘汰、32 次自动落盘）。
+- **ABI v2 → v2.2（D-017，纯追加）**：tl_user_add / tl_user_delete / tl_user_block；自造词五笔码按四档规则从各字全码派生（2字=2+2、3字=1+1+2、≥4字=1+1+1+末1）、拼音由各字最高频拼音拼接（缺则仅五笔路径）；删除走索引重建（≈0.5s，手动操作可接受）。
+- **mixer 接入**：push() 屏蔽过滤；apply_user() 层内学习加成 + stable_sort（t1/t2/t3 与拼音/反查路径统一）；RAW_MAX/前缀数/;/开关/标点顶屏全部配置化；commit_candidate 调 user_->learn。
+- **dict_store**：load() 开头全清（修复重入叠加缺陷）；新增 pinyin_of_（单字→最高频拼音）、add_override/pinyin_override（自造词注入，norm=1.5 顶格置顶）。
+- **config 语义定稿**：缺失/损坏/字段异常一律回默认值（不保留旧值），配置文件即唯一事实源。
+- **测试**：test_user.cpp 七组用例（学习重排/自造词派生/屏蔽/删除/持久化重开/配置开关/损坏容错）；发现"小蜜"竟在基础词库（wubi ihpn + pinyin xiaomi 各有）→ 测试词改"顺蜜"；"ggfh 上屏'一直'非'一起'"系词库 weight 排序正确（一直 30 > 一起 20），非缺陷。
+- **T-011 长文验收**：连续 10 词+2 标点（你好/的/五笔/拼音/混合/输入法/打字/一起(数字选词 2)/输入）全部正确上屏。
+- **T-070 基线实测**：冷启 0.45s（19.4 万行 TSV 全解析），延至阶段 2 初与 Fcitx5 常驻启动路径一并做二进制缓存。
+- **验证**：三套构建全绿（常规零警告 / 严格 -Werror 零错误 / ASan+UBSan 通过含新模块）。
+- **行为备注**：学习重排在干净 user dir 立即生效（您好一次反超你好）；带历史计数时历史高频词正确压制（你好 c=2>cmax=1 时仍居首）——评分公式按设计工作。
+
 ## 2026-12-04（夜）· T-001b2 建仓推送 + CI 首绿，阶段 0 正式收口
 
 - 用户网页建仓后执行：`git remote add origin git@github.com:zhengyongz/typelite.git` + `git push -u origin master`。

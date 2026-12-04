@@ -5,6 +5,9 @@
 add_library(typelite STATIC
     src/service.cpp
     src/dict_store.cpp
+    src/json.cpp
+    src/config.cpp
+    src/user_dict.cpp
     src/mixer.cpp
 )
 

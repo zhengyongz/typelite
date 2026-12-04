@@ -27,6 +27,10 @@
  *
  * v2 → v2.1（2026-12-04）：新增 TLA_COMMIT_PASS（标点顶首选：上屏
  * 且本键转发）——真实码表导入后实现阶段 1 时发现的必要动作。
+ *
+ * v2.1 → v2.2（2026-12-04，T-008 落地）：新增用户词典管理三入口
+ * tl_user_add / tl_user_delete / tl_user_block（纯追加，不改已有
+ * 结构与函数）。用户数据文件规格见 docs/userdata.md。
  */
 #ifndef TYPELITE_IM_H
 #define TYPELITE_IM_H
@@ -173,8 +177,27 @@ void tl_close(TLService *svc);
  */
 bool tl_key(TLService *svc, uint32_t key, uint32_t mods, TLResult *out);
 
-/* 重载配置与词典（用户修改配置文件后热生效）。 */
+/* 重载配置与词典（用户修改配置/码表/词典文件后热生效）。 */
 bool tl_reload(TLService *svc);
+
+/* ===== 用户词典管理（v2.2 新增；文件规格 docs/userdata.md） ===== */
+
+/*
+ * 自造词入库：五笔码按取码四档规则从各字全码派生（任一字无全码则失败，
+ * 不硬造）；拼音串由各字最高频拼音拼接（可选，缺失则仅五笔路径可查）。
+ * 立即可查、立即落盘；重复添加幂等成功。text 为纯 CJK 2 字及以上。
+ */
+bool tl_user_add(TLService *svc, const char *text);
+
+/* 删除自造词（仅用户自造词，不动基础码表）。存在并删除返回 true。 */
+bool tl_user_delete(TLService *svc, const char *text);
+
+/*
+ * 屏蔽候选词：该词不再出现在任何候选中（基础码表词条亦适用），
+ * 同时从学习表移除。解除屏蔽：编辑 user/dict.json 的 blocked 数组
+ * 后 tl_reload。
+ */
+bool tl_user_block(TLService *svc, const char *text);
 
 #ifdef __cplusplus
 }

@@ -121,8 +121,8 @@ Rime 的"完整五笔匹配优先"已被大量用户验证（审查 A.5 建议�
 score = freq_norm × (1 + λ·user_freq)
 
   freq_norm —— 跨表可比的归一化频度（见 dict/README.md「频度语义」）
-  user_freq —— 用户词典相对词频（0 表示无用户记录）
-  λ        —— 用户加成系数，起步值 0.5，阶段 1 在 imrepl 中实调
+  user_freq —— 用户学习词频 log10(1+c)/log10(1+cmax)（T-008 已接入：上屏即学习）
+  λ        —— 用户加成系数，默认 0.5，配置键 user_lambda 可调（docs/userdata.md）
 ```
 
 ## 5. z 键双轨语义（ABI v2 契约，2026-12-04 实现期定稿）

@@ -11,6 +11,13 @@ namespace tl {
 
 void DictStore::load(const std::string &data_dir)
 {
+    /* 重入安全：全量重建（tl_reload / tl_user_delete 复用本入口） */
+    wubi_.clear();
+    pinyin_.clear();
+    char_code_.clear();
+    pinyin_of_.clear();
+    syllables_.clear();
+
     load_table(data_dir + "/wubi86.chars.tsv", wubi_);
     {
         /* 词组并入同一索引：同 code 合并排序由 normalize 统一处理 */
@@ -42,6 +49,22 @@ void DictStore::load(const std::string &data_dir)
 
     load_table(data_dir + "/pinyin.dict.tsv", pinyin_);
     normalize(pinyin_);
+
+    /* 单字 → 最高频拼音（自造词拼音派生；多音字取 weight 最大者） */
+    {
+        std::map<std::string, uint32_t> best; /* text -> weight */
+        for (const auto &kv : pinyin_) {
+            for (const Entry &e : kv.second) {
+                if (e.text.size() != 3)
+                    continue;
+                auto it = best.find(e.text);
+                if (it == best.end() || e.weight > it->second) {
+                    best[e.text] = e.weight;
+                    pinyin_of_[e.text] = kv.first;
+                }
+            }
+        }
+    }
 
     load_syllables(data_dir + "/syllables.txt", syllables_);
 }
@@ -265,6 +288,41 @@ bool DictStore::segment(const std::string &s, std::vector<std::string> &out) con
     }
     std::reverse(out.begin(), out.end());
     return true;
+}
+
+bool DictStore::pinyin_of(const std::string &ch, std::string &out) const
+{
+    auto it = pinyin_of_.find(ch);
+    if (it == pinyin_of_.end())
+        return false;
+    out = it->second;
+    return true;
+}
+
+void DictStore::add_override(const std::string &code, const std::string &text)
+{
+    std::vector<Entry> &v = wubi_[code];
+    for (const Entry &e : v)
+        if (e.text == text)
+            return; /* 幂等 */
+    Entry e;
+    e.text = text;
+    e.weight = 4000000000u; /* 顶格：前缀收集排序时用户词优先 */
+    e.norm = 1.5F;          /* 高于一切表内归一值（表内 top=1.0） */
+    v.insert(v.begin(), e);
+}
+
+void DictStore::pinyin_override(const std::string &code, const std::string &text)
+{
+    std::vector<Entry> &v = pinyin_[code];
+    for (const Entry &e : v)
+        if (e.text == text)
+            return; /* 幂等 */
+    Entry e;
+    e.text = text;
+    e.weight = 4000000000u;
+    e.norm = 1.5F;
+    v.insert(v.begin(), e);
 }
 
 } // namespace tl

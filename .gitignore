@@ -22,3 +22,7 @@ Thumbs.db
 
 # 源数据克隆与临时产物（tools/README.md 原则：源数据不入库）
 .temp/
+
+# imrepl/引擎以仓库根为 user_dir 运行时产生的用户数据（演示场景）
+/dict.json
+/config.json

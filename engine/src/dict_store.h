@@ -42,6 +42,11 @@ public:
     bool pinyin_has_prefix(const std::string &prefix) const;
     void pinyin_prefix(const std::string &prefix, size_t limit,
                        std::vector<Entry> &out) const;
+    bool pinyin_of(const std::string &ch, std::string &out) const; /* 单字→最高频拼音 */
+
+    /* ---- 用户自造词注入（load 会重建索引，注入需重调；幂等） ---- */
+    void add_override(const std::string &code, const std::string &text);    /* 五笔 */
+    void pinyin_override(const std::string &code, const std::string &text); /* 拼音 */
 
     /* ---- 音节 ---- */
     bool segmentable(const std::string &s) const;          /* 整串可完全切分 */
@@ -63,6 +68,7 @@ private:
     std::map<std::string, std::vector<Entry>> wubi_;   // code -> 词条
     std::map<std::string, std::vector<Entry>> pinyin_; // 拼音串 -> 词条
     std::map<std::string, std::string> char_code_;     // 单字 -> 最长码（反查注释）
+    std::map<std::string, std::string> pinyin_of_;     // 单字 -> 最高频拼音（自造词派生）
     std::map<std::string, bool> syllables_;
 };
 
