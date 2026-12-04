@@ -1,0 +1,21 @@
+# 全拼合法音节表（无声调）· 每行一个音节
+# 真实全量表（约 410 个）阶段 1 整理导入
+a
+ai
+an
+ang
+ao
+ba
+bai
+ban
+bang
+bao
+bei
+ben
+beng
+bi
+bian
+biao
+bie
+bin
+bing

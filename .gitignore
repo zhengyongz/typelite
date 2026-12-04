@@ -1,0 +1,21 @@
+# 构建产物
+build/
+build-*/
+out/
+dist/
+
+# 运行期用户数据与词典缓存（生成物，不入库）
+user/
+*.cache.dic
+
+# 第三方审查（约定：.workbuddy/ 不入版本库）
+.workbuddy/
+
+# IDE / 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 系统
+.DS_Store
+Thumbs.db

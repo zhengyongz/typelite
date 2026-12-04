@@ -1,0 +1,74 @@
+# TypeLite CI —— 三平台试构建 + 严格告警 + Sanitizer
+# （DocLite 同款口径：push master 触发）
+#
+# 三个 job 分工：
+#   build     三平台编译同一份核心，验证 C 工程与 C ABI 契约的可移植性
+#   strict    严格告警集 + -Werror（本项目典型 bug 是缓冲区/编码边界，
+#             把本地严格度固定进 CI —— 2026-12-03 审查 R-112）
+#   sanitize  ASan + UBSan 跑测试（内存越界/UB 第一时间暴露）
+#
+# 阶段 1 T-011 后可再补：跨平台行为一致性用例（同一按键序列在各平台
+# 产出一致的 TLResult，R-116——这才是引擎先行架构的核心验收）。
+# 发布 workflow（tag v* → Releases）待阶段 5（T-060）再建。
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Smoke
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+  strict:
+    name: strict warnings (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (strict)
+        run: >
+          cmake -S . -B build-strict -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror"
+
+      - name: Build
+        run: cmake --build build-strict -j
+
+      - name: Smoke
+        run: ctest --test-dir build-strict --output-on-failure
+
+  sanitize:
+    name: asan + ubsan (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (sanitizers)
+        run: >
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+
+      - name: Build
+        run: cmake --build build-asan -j
+
+      - name: Smoke
+        run: ctest --test-dir build-asan --output-on-failure
