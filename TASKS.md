@@ -12,7 +12,7 @@
 | T-001c | 只读审查（workbuddy）→ 逐条处置 | ✅ | 2026-12-03 报告；12-04 处置完毕（STATE §五对照表） |
 | T-001d | 审查修复：ABI v2 + docs/mixed-input.md + CI 加强 | ✅ | 三套验证全绿 |
 | T-001b1 | git init + 首次提交（本地） | ✅ | `0c62888`（25 文件），2026-12-04 用户确认后执行 |
-| T-001b2 | GitHub 建仓推送 + CI 三 job 首绿 | ⏳ | 等大佬网页建仓（无 gh CLI）；推送命令已就绪 |
+| T-001b2 | GitHub 建仓推送 + CI 三 job 首绿 | ✅ | 2026-12-04：git@github.com:zhengyongz/typelite.git，首推即绿（run 47249467535：三平台矩阵 + strict + asan 五 job 全过） |
 
 ## 阶段 1 · 引擎核心（已开工，2026-12-04 用户确认）
 

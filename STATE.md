@@ -12,7 +12,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 | 阶段 | 内容 | 状态 | 验收标准 | 预估 |
 |---|---|---|---|---|
-| 0 奠基 | 骨架 + 审查 + 审查修复 | ✅ | 冒烟全过；严格告警零警告（git 首提 0c62888） | 完成 |
+| 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | 🟡 数据/查表/切分/裁决/上屏/imrepl 已通；剩 T-008/009/011 长文 | imrepl 完成真实长文输入 | 已过半 |
 | 2 Linux | Fcitx5 addon（框架 UI 优先） | ⏳ | 主力机日用一周无致命伤 | 几天~1 周 |
 | 3 Windows | TSF + 自绘候选窗 | ⏳ | 浏览器/微信/Office 可用 | 1~3 周 |
@@ -81,6 +81,6 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 - 主力机 Ubuntu 24.04 · g++ 15.2.0 · /usr/bin/python3 = 3.14（pip user 脚本装在 3.12 下，故 ~/.local/bin/cmake 断链——按 D-006 直引内嵌二进制）
 - 阶段 0~1 无任何 apt 新依赖；阶段 2 仅 libfcitx5-dev（候选窗走框架 UI 后无需 GTK 开发包；做自绘增强 T-025 时再补）
-- GitHub 直连可用、SSH 推送；无 gh CLI/token —— 远程仓需手动网页创建
+- GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
 - 审查报告存档：Obsidian Vault/检查typelite-阶段0骨架审查_20261203.md（只读，未修改）

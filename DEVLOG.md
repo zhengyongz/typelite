@@ -2,6 +2,13 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-04（夜）· T-001b2 建仓推送 + CI 首绿，阶段 0 正式收口
+
+- 用户网页建仓后执行：`git remote add origin git@github.com:zhengyongz/typelite.git` + `git push -u origin master`。
+- **CI 首推即绿**（run 47249467535，提交 `8746749`）五 job 全过：build(ubuntu 21s) / build(windows 33s) / build(macos 22s) / strict warnings(ubuntu 60s) / asan+ubsan(ubuntu 21s)。Windows/macOS 首次跨平台编译通过，验证 `NOT WIN32` 条件正确排除 imrepl、C ABI 与引擎在三大平台全量可编译。
+- 备注：推送后 runs API 有约 10s 延迟才显示 queued；contents API 对刚推的路径亦有缓存延迟，勿误判文件缺失。
+- 阶段 0 验收标准（冒烟全过 / 严格告警零警告 / 三平台 CI 绿）全部达成，TASKS T-001b2 ✅。
+
 ## 2026-12-04（晚）· 阶段 1 开工：引擎核心首版落地
 
 用户拍板开工（含 git 首提），D-011 混输延长 / D-012 z 万能键不做。
