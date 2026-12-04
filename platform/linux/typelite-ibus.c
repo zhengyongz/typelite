@@ -10,7 +10,7 @@
  *
  * 安装（用户级）：
  *   ~/.local/libexec/typelite-ibus-engine            本可执行
- *   ~/.local/share/ibus/component/org.freedesktop.IBus.TypeLite.component
+ *   ~/.local/share/ibus/component/typelite.xml      注册（registry 只认 .xml）
  *   ~/.local/share/typelite/dict/ 下四个 TSV         码表（tools/install-user.sh 同步）
  * 用户数据（学习/配置）：~/.local/share/typelite/
  */
@@ -19,21 +19,26 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <stdarg.h>
-#include <unistd.h>
-#include <signal.h>
-#include <execinfo.h>
 
 #include <typelite/im.h>
 
 #define TL_USER_DIR_SUFFIX ".local/share/typelite"
 
 /* ------------------------------------------------------------------ */
-/* 调试飞行记录仪（T-020a 排障用；收口后移除）                        */
-/* 追加写 ~/.local/share/typelite/engine-debug.log：spawn/连接/  */
-/* tl_open 结果/焦点事件/每个按键的到达与裁决，上限 TL_DBG_LOG_MAX 行 */
-/* 崩溃信号（SIGSEGV 等）经 signal handler 打印调用栈后退出          */
+/* 调试装备（TL_IBUS_DEBUG 编译开关，默认 OFF，release 零开销）        */
+/* 开启方式：cmake -DTL_BUILD_IBUS=ON -DTL_IBUS_DEBUG=ON              */
+/* ①飞行记录仪：追加写 ~/.local/share/typelite/engine-debug.log    */
+/*   （spawn/连接/tl_open/焦点事件/每键 in/out，上限 TL_DBG_LOG_MAX） */
+/* ②崩溃信号（SIGSEGV 等）处理器：打印 backtrace 后退出              */
+/* 排障史：T-020a 首键 SIGSEGV 靠它定位（D-020 引用计数悬空指针）      */
 /* ------------------------------------------------------------------ */
+#ifdef TL_IBUS_DEBUG
+
+#include <stdarg.h>
+#include <unistd.h>
+#include <signal.h>
+#include <execinfo.h>
+
 #define TL_DBG_LOG_MAX 400
 static FILE *g_tldbg;
 static int g_tldbg_n;
@@ -64,14 +69,7 @@ static void tl_crash_handler(int sig)
     _exit(128 + sig);
 }
 
-static void tl_crash_install(void)
-{
-    int sigs[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
-    for (unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
-        signal(sigs[i], tl_crash_handler);
-}
-
-static void tldbg_open(void)
+static void tl_debug_boot(void)
 {
     gchar *dir = g_build_filename(g_get_home_dir(), TL_USER_DIR_SUFFIX, NULL);
     gchar *file = g_build_filename(dir, "engine-debug.log", NULL);
@@ -87,7 +85,18 @@ static void tldbg_open(void)
     }
     g_free(dir);
     g_free(file);
+
+    int sigs[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    for (unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
+        signal(sigs[i], tl_crash_handler);
 }
+
+#else /* !TL_IBUS_DEBUG：release 全部编译剔除 */
+
+#define tldbg(...) ((void)0)
+static void tl_debug_boot(void) {}
+
+#endif /* TL_IBUS_DEBUG */
 
 /* ------------------------------------------------------------------ */
 /* GObject 样板                                                       */
@@ -401,8 +410,7 @@ int main(int argc, char **argv)
 {
     (void)argc; /* ibus_init 自处理；不接 CLI 参数 */
     (void)argv;
-    tldbg_open();
-    tl_crash_install();
+    tl_debug_boot(); /* TL_IBUS_DEBUG 时挂飞行记录仪+崩溃捕获，release 空函数 */
     ibus_init();
 
     IBusBus *bus = ibus_bus_new();

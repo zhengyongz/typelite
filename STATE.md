@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-04 夜 · 阶段：2 进行中（首键 SIGSEGV 已修+无头三路径全过；待真机 T-020a 验收）
+> 更新：2026-12-04 深夜 · 阶段：2 日用观察期（T-020/T-020a ✅ 真机验收通过；至 12-11 一周无致命伤即阶段收口）
 
 ## 一、项目定位
 
@@ -14,7 +14,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 |---|---|---|---|---|
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
-| 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 注册+首键崩溃均已修（D-019/020），无头三路径全过——待真机验收 | 主力机日用一周无致命伤 | 几天~1 周 |
+| 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 日用观察期（T-020/020a ✅，至 12-11 一周无致命伤即收口） | 主力机日用一周无致命伤 | 几天~1 周（观察期一周） |
 | 3 Windows | TSF + 自绘候选窗 | ⏳ | 浏览器/微信/Office 可用 | 1~3 周 |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
@@ -95,9 +95,10 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 - 运行时冒烟收口：失败根因是手工裸跑 shell 缺 IBUS_ADDRESS（代码无 bug，daemon 拉起场景必注入地址）；main 加 ibus_bus_is_connected 检查 + 友好报错
 - 真机激活排障（D-019）：修复 ibus 用户级注册三重限制（用户目录 `#if 0` / `.component` 后缀被跳过 / 缺 textdomain 序列化 CRITICAL）；`IBUS_COMPONENT_PATH` 注入方案 strace+write-cache 双重验证通过；清掉 ibus restart 引发的 systemd 90s 崩溃循环（12 圈），服务 15:05 恢复稳定；另根除历次“两 daemon 并存”隐患（`~/.config/autostart/ibus.desktop` 每次登录拉 -drx 野 daemon 抢 DBus name，已禁用改名保留）
 - 真机首键崩溃（D-020）：候选表 append 后误 unref → 悬空指针序列化 SIGSEGV；已修 + 无头三路径验证通过（wqvb␠/nihao␠ 均 commit「你好」，zni 反查 cands=10，引擎存活）；tl-sendkey 注入器入库
-- 待真机激活（T-020a）：用户切 TypeLite 三路径验收 → 日用转正
+- **T-020a 真机验收通过（2026-12-04）**：用户确认三路径全过；调试装备转 TL_IBUS_DEBUG 编译开关（默认 OFF，release 零开销）再清洗部署，release 版复验三路径+引擎存活+日志零增长 ✓；调试产物（engine-debug.log、排障源码克隆）已清
+- **阶段 2 转日用观察期（至 2026-12-11）**：观察切换手感/候选排序体感/标点行为/T-020b 跨应用丢码；观察期无致命伤即阶段收口
 
-**遗留**：T-070 二进制缓存延至阶段 2 初；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）
+**遗留**：T-070 二进制缓存（冷启 0.45s，日用顺带观察是否有感知延迟再定优先级）；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）；T-020b 跨应用丢码（ABI v3）视日用体验立项
 
 ## 七、环境与工具备忘
 

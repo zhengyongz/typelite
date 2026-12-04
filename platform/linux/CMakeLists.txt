@@ -12,6 +12,14 @@ if (CMAKE_CXX_FLAGS MATCHES "Wpedantic" OR CMAKE_C_FLAGS MATCHES "Wpedantic")
     target_compile_options(typelite-ibus-engine PRIVATE -Wno-pedantic)
 endif()
 
+# 调试装备：飞行记录仪（~/.local/share/typelite/engine-debug.log）+ 崩溃 backtrace。
+# T-020a 排障引入（D-020）；默认 OFF，release 零开销。需要排障时：
+#   cmake -DTL_BUILD_IBUS=ON -DTL_IBUS_DEBUG=ON
+option(TL_IBUS_DEBUG "TypeLite ibus engine: debug flight recorder & crash backtrace" OFF)
+if (TL_IBUS_DEBUG)
+    target_compile_definitions(typelite-ibus-engine PRIVATE TL_IBUS_DEBUG=1)
+endif()
+
 # component 注册文件：exec = 用户级安装路径（tools/install-user.sh 部署到该处）。
 # 文件名必须 .xml：ibus registry 只认 .xml 后缀（ibusregistry.c load_in_dir）。
 if (DEFINED ENV{HOME} AND NOT "$ENV{HOME}" STREQUAL "")
