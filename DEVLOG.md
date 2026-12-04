@@ -80,3 +80,5 @@
 - 骨架批次②：imrepl 终端驱动器（阶段 1 主力开发界面）+ 零依赖冒烟框架（脏数据进入验证引擎全量覆写契约、NULL 安全）。
 - 骨架批次③：dict 数据层格式约定（wubi86.chars/words、pinyin.dict、syllables，TSV/纯文本 + 示例数据）+ tools 脚本规划（import_rime / build_pinyin / qq_wubi_export）+ 三平台接入层 README（TSF / IMKit / Fcitx5）。
 - 环境备案：定位 pip cmake 断链根因（Python 3.12/3.14 错位）→ 决策 D-006 直引内嵌二进制，不动系统环境。
+
+**修复**：write_atomic 的 rename 在 Windows 不能覆盖已存在文件（POSIX 可以），导致 dict.json 第 2 次起保存静默失败、持久化断言挂（本地 Linux 三套全绿、仅 Windows CI 复现——跨平台 CI 首次抓住真 bug）。

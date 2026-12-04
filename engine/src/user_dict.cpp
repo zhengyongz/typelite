@@ -39,7 +39,15 @@ bool write_atomic(const std::string &path, const std::string &data)
     std::fclose(fp);
     if (n != data.size() || flushed != 0)
         return false;
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        /* Windows/MSVC 的 rename 不能覆盖已存在文件：删旧再改名
+         * （POSIX 下走不到这里，保持原子替换语义） */
+        if (std::remove(path.c_str()) != 0)
+            return false;
+        if (std::rename(tmp.c_str(), path.c_str()) != 0)
+            return false;
+    }
+    return true;
 }
 
 JValue jstr(const std::string &s)
