@@ -2,12 +2,26 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-04（下午）· 真机激活排障：ibus 用户级注册三重限制收口（T-020a 前置）
+
+用户反馈 `ibus restart` 后 GNOME 输入源里没有 TypeLite。排查发现**四层问题**，全部收口：
+
+- **根因 1（方案性）**：ibus 上游不支持用户级 component 目录——`ibusregistry.c` 的 `ibus_registry_load()` 里用户目录路径被 `#if 0` 关闭，还挂着 `FIXME Should we support install some IME in user dir?`。此前部署到 `~/.local/share/ibus/component/` 的方案建立在错误假设上（上游源码实证）。
+- **根因 2（文件名）**：registry 的 `load_in_dir` 只认 `.xml` 后缀，部署名 `org.freedesktop.IBus.TypeLite.component` 直接被 continue 跳过。
+- **根因 3（字段）**：component 缺 `<textdomain>` → 序列化时 `g_variant_new_string(NULL)` 触发 GLib-CRITICAL，组件进不了缓存。
+- **修复（已验证）**：改名 `typelite.xml` + 补 `<textdomain>ibus-typelite</textdomain>` + **`IBUS_COMPONENT_PATH` 环境变量**（官方唯一扩展点；strace + write-cache 双重验证：新缓存完整序列化 TypeLite 组件，含 exec/textdomain/源路径）。注入方式 `~/.config/environment.d/60-typelite.conf`（systemd user 会话标准机制，daemon 由 systemd 拉起必继承）。
+- **根因 4（我上轮的错误指引）**：`ibus restart` 在 systemd 管理的 Ubuntu 24.04 GNOME 上**有害**——手动拉起的 `-drx` daemon 抢占 `org.freedesktop.IBus` DBus name，systemd 单元 claim 不到 name → 90s 启动超时 → 崩溃循环（日志实测 12 圈）。已 kill 孤儿 daemon，服务 15:05:06 恢复稳定。install-user.sh 提示语已改为 `systemctl --user set-environment + restart`。
+- **daemon 缓存陷阱**：`~/.cache/ibus/bus/registry` 存在且系统目录 mtime 未变时 daemon 不重扫（observed_paths 不含新目录，新 component 永远检测不到）——install-user.sh 现在部署后自动删缓存；本次已删。
+- **排查工具坑**：本工具 shell 的 `XDG_CACHE_HOME` 重定向到 `~/.cache/TeleAgent`，write-cache 写的缓存与用户会话 daemon 的 `~/.cache` 不是一处，勿据此误判（已按此修正过一次结论）。
+
+**待用户**：`systemctl --user set-environment IBUS_COMPONENT_PATH=...` + `restart` 服务（或注销重登，environment.d 已持久化）→ GNOME 添加 TypeLite → 三路径验收。
+
 ## 2026-12-04（午后）· 阶段 2 部署与冒烟收口：引擎运行时验证通过（T-020）
 
 - **依赖与部署**：libibus-1.0-dev 1.5.34~rc2 已装；install-user.sh 一键构建部署成功，部署四件套核验（二进制可执行 / component XML 校验通过 / 码表 3.2M 就位 / 零告警构建）。
 - **运行时冒烟排查（首次失败 → 收口）**：独立运行引擎报 `ibus_factory_new: assertion 'G_IS_DBUS_CONNECTION' failed`。根因：测试 shell 缺 `IBUS_ADDRESS` 环境变量，ibus 按 `DISPLAY=:0` 读到的是 5 月 26 日的旧地址文件（对应 daemon 已死）；本机实为 Wayland 会话，活跃 daemon（`-drx`）地址在 `~/.config/ibus/bus/…-unix-wayland-0`。export 活跃地址后冒烟即过（exit=124，主循环正常）→ **代码无 bug**；真实运行时 ibus-daemon 拉起引擎必然注入地址，该失败只出现在手工裸跑场景。
 - **顺手加固**：main 加 `ibus_bus_is_connected` 检查 + 友好报错（对齐 ibus-table 等主流引擎做法），无地址时 exit=1 带提示，不再裸断言崩溃。
-- **待用户激活（T-020a）**：`ibus restart` → GNOME 添加「TypeLite」→ 三路径验收（wqvb␠ / nihao␠ / zni）→ 日用转正。
+- **待用户激活（T-020a）**：GNOME 添加「TypeLite」→ 三路径验收（wqvb␠ / nihao␠ / zni）→ 日用转正。（原指引 `ibus restart` 在 systemd 管理下有害，已作废，见下午排障条目）
 
 ## 2026-12-04 · 阶段 2 开工：框架判定纠正 + ibus 引擎落盘（T-020）
 

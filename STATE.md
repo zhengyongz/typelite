@@ -41,6 +41,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | D-016 | **用户词典与配置落地**（T-008/009）：user/dict.json（learn/custom/blocked）+ user/config.json（6 键），均手工可编辑+tl_reload 热生效；学习重排入评分公式；自造词取码自动派生。文件规格 docs/userdata.md | 2026-12-04 |
 | D-017 | **ABI v2.2**（纯追加）：tl_user_add / tl_user_delete / tl_user_block 三入口；同时修复 dict_store 重入不清、配置损坏不回默认两缺陷 | 2026-12-04 |
 | D-018 | **Linux 框架改接 ibus**（阶段 2 开工实测推翻原假设：主力机实际运行 ibus，极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin；无 Fcitx5 包，im-config 残留 fcitx5 签名系 2025 试装痕迹）。D-009 的 Fcitx5 部分作废，候选窗同样用框架 UI（lookup table） | 2026-12-04 用户拍板 |
+| D-019 | **用户级注册改走 `IBUS_COMPONENT_PATH`**（ibus 上游 `#if 0` 不支持用户目录 + registry 只认 `.xml` 后缀 + `<textdomain>` 必填）：部署名 `typelite.xml`、补 textdomain、写 `~/.config/environment.d/60-typelite.conf` 注入环境变量；install-user.sh 部署后自动删 `~/.cache/ibus/bus/registry` 强制 daemon 重扫。同批结论：**Ubuntu 24.04 GNOME 勿用 `ibus restart`**（systemd 管理下引发 90s 崩溃循环，改用 `systemctl --user restart org.freedesktop.IBus.session.GNOME.service`） | 2026-12-04 实证收口 |
 
 ## 四、待拍板（Q 表）
 
@@ -90,8 +91,9 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 **阶段 2（进行中，2026-12-04）**：
 - libibus-1.0-dev 1.5.34~rc2 安装，install-user.sh 构建部署成功（部署四件套核验通过）
-- 运行时冒烟收口：失败根因是手工裸跑 shell 缺 IBUS_ADDRESS（ibus 按 DISPLAY 命中旧地址文件；本机为 Wayland 会话，活跃 daemon 地址在 wayland-0 文件）——代码无 bug，daemon 拉起场景必注入地址；main 顺手加 ibus_bus_is_connected 检查 + 友好报错
-- 待真机激活（T-020a）：ibus restart + GNOME 添加 TypeLite + 三路径验收 → 日用转正
+- 运行时冒烟收口：失败根因是手工裸跑 shell 缺 IBUS_ADDRESS（代码无 bug，daemon 拉起场景必注入地址）；main 加 ibus_bus_is_connected 检查 + 友好报错
+- 真机激活排障（D-019）：修复 ibus 用户级注册三重限制（用户目录 `#if 0` / `.component` 后缀被跳过 / 缺 textdomain 序列化 CRITICAL）；`IBUS_COMPONENT_PATH` 注入方案 strace+write-cache 双重验证通过；清掉 ibus restart 引发的 systemd 90s 崩溃循环（12 圈），服务 15:05 恢复稳定
+- 待真机激活（T-020a）：systemctl set-environment + restart 服务（或注销重登）→ GNOME 添加 TypeLite + 三路径验收 → 日用转正
 
 **遗留**：T-070 二进制缓存延至阶段 2 初；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）
 
@@ -99,6 +101,8 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 - 主力机 Ubuntu 24.04 · g++ 15.2.0 · /usr/bin/python3 = 3.14（pip user 脚本装在 3.12 下，故 ~/.local/bin/cmake 断链——按 D-006 直引内嵌二进制）
 - 阶段 0~1 无任何 apt 新依赖；阶段 2 已装 libibus-1.0-dev 1.5.34~rc2（apt，需 sudo）；自绘增强 T-025 时无额外系统依赖
+- **工具 shell 与用户桌面会话环境差异**：工具 shell 无 `IBUS_ADDRESS`、`XDG_CACHE_HOME` 重定向到 `~/.cache/TeleAgent`（验证 ibus 时需手动取 `~/.config/ibus/bus/*wayland-0` 活跃地址；write-cache 写的是 TeleAgent 缓存，勿误判用户会话）
+- **Ubuntu 24.04 GNOME 勿用 `ibus restart`**（-drx 孤儿抢 DBus name → systemd 90s 崩溃循环）；改环境用 `systemctl --user set-environment` + `restart org.freedesktop.IBus.session.GNOME.service`（systemctl 在工具 shell 被权限策略禁，由用户终端执行）
 - GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
 - 审查报告存档：Obsidian Vault/检查typelite-阶段0骨架审查_20261203.md（只读，未修改）

@@ -8,6 +8,8 @@
 	<author>zhengyongz &lt;sdzyz@hotmail.com&gt;</author>
 	<license>MIT</license>
 	<homepage>https://github.com/zhengyongz/typelite</homepage>
+	<!-- textdomain 必填：ibus 序列化 component 时空值会触发 GLib-CRITICAL -->
+	<textdomain>ibus-typelite</textdomain>
 
 	<engines>
 		<engine>
