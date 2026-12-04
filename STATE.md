@@ -41,7 +41,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | D-016 | **用户词典与配置落地**（T-008/009）：user/dict.json（learn/custom/blocked）+ user/config.json（6 键），均手工可编辑+tl_reload 热生效；学习重排入评分公式；自造词取码自动派生。文件规格 docs/userdata.md | 2026-12-04 |
 | D-017 | **ABI v2.2**（纯追加）：tl_user_add / tl_user_delete / tl_user_block 三入口；同时修复 dict_store 重入不清、配置损坏不回默认两缺陷 | 2026-12-04 |
 | D-018 | **Linux 框架改接 ibus**（阶段 2 开工实测推翻原假设：主力机实际运行 ibus，极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin；无 Fcitx5 包，im-config 残留 fcitx5 签名系 2025 试装痕迹）。D-009 的 Fcitx5 部分作废，候选窗同样用框架 UI（lookup table） | 2026-12-04 用户拍板 |
-| D-019 | **用户级注册改走 `IBUS_COMPONENT_PATH`**（ibus 上游 `#if 0` 不支持用户目录 + registry 只认 `.xml` 后缀 + `<textdomain>` 必填）：部署名 `typelite.xml`、补 textdomain、写 `~/.config/environment.d/60-typelite.conf` 注入环境变量；install-user.sh 部署后自动删 `~/.cache/ibus/bus/registry` 强制 daemon 重扫。同批结论：**Ubuntu 24.04 GNOME 勿用 `ibus restart`**（systemd 管理下引发 90s 崩溃循环，改用 `systemctl --user restart org.freedesktop.IBus.session.GNOME.service`） | 2026-12-04 实证收口 |
+| D-019 | **用户级注册改走 `IBUS_COMPONENT_PATH`**（ibus 上游 `#if 0` 不支持用户目录 + registry 只认 `.xml` 后缀 + `<textdomain>` 必填）：部署名 `typelite.xml`、补 textdomain、写 `~/.config/environment.d/60-typelite.conf` 注入环境变量；**值必须双路径"用户目录:系统目录"——该变量语义是替换而非追加，单设用户目录会把 dconf 等 config 组件全排除，daemon 报 "Can not execute default config program" 退出**（bus/main.c:293）；install-user.sh 部署后自动删 `~/.cache/ibus/bus/registry` 强制 daemon 重扫。同批结论：**Ubuntu 24.04 GNOME 勿用 `ibus restart`**（systemd 管理下引发 90s 崩溃循环，改用 `systemctl --user restart org.freedesktop.IBus.session.GNOME.service`） | 2026-12-04 实证收口 |
 
 ## 四、待拍板（Q 表）
 

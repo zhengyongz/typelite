@@ -12,7 +12,7 @@
 #
 # 激活（手动，一次性；Ubuntu 24.04 GNOME 由 systemd 管 ibus，
 #   勿用 ibus restart——会引发 systemd 服务 90s 崩溃循环）：
-#   systemctl --user set-environment IBUS_COMPONENT_PATH="$HOME/.local/share/ibus/component"
+#   systemctl --user set-environment IBUS_COMPONENT_PATH="$HOME/.local/share/ibus/component:/usr/share/ibus/component"
 #   systemctl --user restart org.freedesktop.IBus.session.GNOME.service
 #   GNOME 设置 → 键盘 → 输入源 → + → TypeLite
 #   （或直接注销重登一次，environment.d 已持久化）
@@ -43,10 +43,13 @@ rm -f "$HOME/.local/share/ibus/component/org.freedesktop.IBus.TypeLite.component
 
 # environment.d：systemd user 会话环境注入（daemon 由 systemd 拉起）。
 # 写实际绝对路径；注销重登后自动生效，即时生效靠 set-environment。
+# 注意：IBUS_COMPONENT_PATH 语义是替换而非追加——必须把系统目录一起列上，
+# 否则 dconf 等 config 组件不加载，daemon 报 “Can not execute default config
+# program” 直接退出（bus/main.c 实证）。
 ENVD="$HOME/.config/environment.d/60-typelite.conf"
 install -d "$HOME/.config/environment.d"
 cat > "$ENVD" <<EOF
-IBUS_COMPONENT_PATH=$HOME/.local/share/ibus/component
+IBUS_COMPONENT_PATH=$HOME/.local/share/ibus/component:/usr/share/ibus/component
 EOF
 
 install -d "$HOME/.local/share/typelite/dict"
@@ -64,8 +67,9 @@ echo "  环境注入：~/.config/environment.d/60-typelite.conf（IBUS_COMPONENT
 echo "  码表   ：~/.local/share/typelite/dict/（$(du -sh dict | cut -f1)）"
 echo
 echo "接下来激活（Ubuntu 24.04 GNOME 勿用 ibus restart，会引发 systemd 崩溃循环）："
-echo "  1) systemctl --user set-environment IBUS_COMPONENT_PATH=\"$HOME/.local/share/ibus/component\""
-echo "  2) systemctl --user restart org.freedesktop.IBus.session.GNOME.service"
-echo "     （或注销重登一次，environment.d 已持久化）"
-echo "  3) GNOME 设置 → 键盘 → 输入源 → 添加「TypeLite」"
+echo "  1) rm -f ~/.cache/ibus/bus/registry   # 清 daemon 组件缓存，强制重扫"
+echo "  2) systemctl --user set-environment IBUS_COMPONENT_PATH=\"$HOME/.local/share/ibus/component:/usr/share/ibus/component\""
+echo "  3) systemctl --user restart org.freedesktop.IBus.session.GNOME.service"
+echo "     （或注销重登一次，environment.d 已持久化；但注销前也要先做第 1 步）"
+echo "  4) GNOME 设置 → 键盘 → 输入源 → 添加「TypeLite」"
 echo "  试试：wqvb ␠（你好）· nihao ␠（你好，拼音路径）· zni（反查：你 = wqiy）"

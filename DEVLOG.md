@@ -14,6 +14,8 @@
 - **daemon 缓存陷阱**：`~/.cache/ibus/bus/registry` 存在且系统目录 mtime 未变时 daemon 不重扫（observed_paths 不含新目录，新 component 永远检测不到）——install-user.sh 现在部署后自动删缓存；本次已删。
 - **排查工具坑**：本工具 shell 的 `XDG_CACHE_HOME` 重定向到 `~/.cache/TeleAgent`，write-cache 写的缓存与用户会话 daemon 的 `~/.cache` 不是一处，勿据此误判（已按此修正过一次结论）。
 
+- **追加发现（16:30，第二次失败后）**：`IBUS_COMPONENT_PATH` 语义是**替换而非追加**（`ibus_registry_load` 源码 if/else 二选一）——单设用户目录会把系统组件全部排除，daemon 按名字找不到 `org.freedesktop.IBus.Config` 组件（dconf），报 “Can not execute default config program” 直接退出（`bus/main.c:293` 实证）。正确值必须双路径“用户目录:系统目录”。已改 install-user.sh/environment.d，write-cache 实测缓存同时收录 TypeLite + dconf/memconf config 组件。
+
 **待用户**：`systemctl --user set-environment IBUS_COMPONENT_PATH=...` + `restart` 服务（或注销重登，environment.d 已持久化）→ GNOME 添加 TypeLite → 三路径验收。
 
 ## 2026-12-04（午后）· 阶段 2 部署与冒烟收口：引擎运行时验证通过（T-020）
