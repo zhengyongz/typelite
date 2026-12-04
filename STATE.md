@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-04 午后 · 阶段：2 进行中（ibus 引擎已部署、运行时冒烟通过；待真机激活 T-020a）
+> 更新：2026-12-04 夜 · 阶段：2 进行中（首键 SIGSEGV 已修+无头三路径全过；待真机 T-020a 验收）
 
 ## 一、项目定位
 
@@ -14,7 +14,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 |---|---|---|---|---|
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
-| 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 代码落盘+部署+冒烟通过，待真机激活验收 | 主力机日用一周无致命伤 | 几天~1 周 |
+| 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 注册+首键崩溃均已修（D-019/020），无头三路径全过——待真机验收 | 主力机日用一周无致命伤 | 几天~1 周 |
 | 3 Windows | TSF + 自绘候选窗 | ⏳ | 浏览器/微信/Office 可用 | 1~3 周 |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
@@ -42,6 +42,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | D-017 | **ABI v2.2**（纯追加）：tl_user_add / tl_user_delete / tl_user_block 三入口；同时修复 dict_store 重入不清、配置损坏不回默认两缺陷 | 2026-12-04 |
 | D-018 | **Linux 框架改接 ibus**（阶段 2 开工实测推翻原假设：主力机实际运行 ibus，极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin；无 Fcitx5 包，im-config 残留 fcitx5 签名系 2025 试装痕迹）。D-009 的 Fcitx5 部分作废，候选窗同样用框架 UI（lookup table） | 2026-12-04 用户拍板 |
 | D-019 | **用户级注册改走 `IBUS_COMPONENT_PATH`**（ibus 上游 `#if 0` 不支持用户目录 + registry 只认 `.xml` 后缀 + `<textdomain>` 必填）：部署名 `typelite.xml`、补 textdomain、写 `~/.config/environment.d/60-typelite.conf` 注入环境变量；**值必须双路径"用户目录:系统目录"——该变量语义是替换而非追加，单设用户目录会把 dconf 等 config 组件全排除，daemon 报 "Can not execute default config program" 退出**（bus/main.c:293）；install-user.sh 部署后自动删 `~/.cache/ibus/bus/registry` 强制 daemon 重扫。同批结论：**Ubuntu 24.04 GNOME 勿用 `ibus restart`**（systemd 管理下引发 90s 崩溃循环，改用 `systemctl --user restart org.freedesktop.IBus.session.GNOME.service`） | 2026-12-04 实证收口 |
+| D-020 | **接入层 GObject 引用计数契约**：存储类 API（`ibus_lookup_table_append_candidate`）用 ref_sink 接管新建对象的浮动引用（计数不增），append 后**禁止 unref**（clear() 统一释放）；signal-emit 类 API（update_preedit_text/commit_text）在 emit 期即序列化，创建方 unref 安全。T-020a 真机首键 SIGSEGV 根因即误 unref 候选（悬空指针序列化时崩）；无头复现/验证工具 tl-sendkey（直连 daemon 自建 IC 注入键）入库 platform/linux/ | 2026-12-04 实证收口 |
 
 ## 四、待拍板（Q 表）
 
@@ -92,8 +93,9 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 **阶段 2（进行中，2026-12-04）**：
 - libibus-1.0-dev 1.5.34~rc2 安装，install-user.sh 构建部署成功（部署四件套核验通过）
 - 运行时冒烟收口：失败根因是手工裸跑 shell 缺 IBUS_ADDRESS（代码无 bug，daemon 拉起场景必注入地址）；main 加 ibus_bus_is_connected 检查 + 友好报错
-- 真机激活排障（D-019）：修复 ibus 用户级注册三重限制（用户目录 `#if 0` / `.component` 后缀被跳过 / 缺 textdomain 序列化 CRITICAL）；`IBUS_COMPONENT_PATH` 注入方案 strace+write-cache 双重验证通过；清掉 ibus restart 引发的 systemd 90s 崩溃循环（12 圈），服务 15:05 恢复稳定
-- 待真机激活（T-020a）：systemctl set-environment + restart 服务（或注销重登）→ GNOME 添加 TypeLite + 三路径验收 → 日用转正
+- 真机激活排障（D-019）：修复 ibus 用户级注册三重限制（用户目录 `#if 0` / `.component` 后缀被跳过 / 缺 textdomain 序列化 CRITICAL）；`IBUS_COMPONENT_PATH` 注入方案 strace+write-cache 双重验证通过；清掉 ibus restart 引发的 systemd 90s 崩溃循环（12 圈），服务 15:05 恢复稳定；另根除历次“两 daemon 并存”隐患（`~/.config/autostart/ibus.desktop` 每次登录拉 -drx 野 daemon 抢 DBus name，已禁用改名保留）
+- 真机首键崩溃（D-020）：候选表 append 后误 unref → 悬空指针序列化 SIGSEGV；已修 + 无头三路径验证通过（wqvb␠/nihao␠ 均 commit「你好」，zni 反查 cands=10，引擎存活）；tl-sendkey 注入器入库
+- 待真机激活（T-020a）：用户切 TypeLite 三路径验收 → 日用转正
 
 **遗留**：T-070 二进制缓存延至阶段 2 初；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）
 

@@ -21,3 +21,6 @@ else()
 endif()
 set(ENGINE_VERSION "${PROJECT_VERSION}")
 configure_file(typelite.component.in typelite.xml @ONLY)
+
+# tl-sendkey：开发期按键注入器（同目录 tl-sendkey.cmake）
+include(tl-sendkey.cmake)

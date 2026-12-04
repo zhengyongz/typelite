@@ -2,6 +2,15 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-04（夜）· 真机首键崩溃根因收口：候选表引用计数 SIGSEGV（T-020a 关键修复）
+
+- **现象**：真机 Super+空格 切 TypeLite 后首键即"死"（无候选无 preedit、直通英文）；极点五笔/智能拼音正常。飞行记录仪显示：按键到达、tl_key 返回正常（ret=1 cands=10，核心引擎无恙），进程随即消失，无 coredump/journal 痕迹。
+- **手段**：①引擎内置飞行记录仪（~/.local/share/typelite/engine-debug.log：spawn/tl_open/焦点/每键 in/out）+ SIGSEGV 等信号处理器打印 backtrace；②开发期注入器 tl-sendkey（直连 daemon 自建 InputContext，FocusIn+ProcessKeyEvent，无 GUI 全自动复现）。
+- **根因（backtrace 实锤）**：`ibus_lookup_table_append_candidate` 用 `g_object_ref_sink` 接管新建 IBusText 的**浮动引用**（计数不增、表持有）；接入层在 append 之后又 `g_object_unref` → 计数归零对象被释放 → **表内悬空指针** → `update_lookup_table` 序列化遍历时 SIGSEGV（g_variant_builder_add_value 内访坏内存，栈直指 ibus_engine_update_lookup_table→serialize→add_value）。为什么 imrepl 全对而真机必崩：病灶纯在接入层渲染路径，此前冒烟只验证连接与构建，update_ui 从未真正执行过。
+- **修复**：候选改"单 IBusText 路径 + append 后禁止 unref"（clear() 统一释放，生命周期闭环经 ibus 源码确认）；preedit/commit 的 unref 保留（signal-emit API 在 emit 期即序列化，实测两路径已过）。同模式接入层全量审计：无第二处。
+- **无头验证（tl-sendkey，注入真 daemon）**：`wqvb␠`→commit「你好」（action=2）；`nihao␠`→commit「你好」；`zni`→反查 preedit='z ni' cands=10；引擎进程全程存活、零新增 CRASH。
+- **遗留**：飞行记录仪/崩溃处理器暂留真机版（待用户三路径验收后撤、或改 TL_IBUS_DEBUG 编译开关，随 T-025 打磨）；tl-sendkey 入库 platform/linux/（TL_BUILD_IBUS=ON 随建，CI ibus job 仅编译不运行）。
+
 ## 2026-12-04（下午）· 真机激活排障：ibus 用户级注册三重限制收口（T-020a 前置）
 
 用户反馈 `ibus restart` 后 GNOME 输入源里没有 TypeLite。排查发现**四层问题**，全部收口：

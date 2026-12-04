@@ -19,10 +19,75 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdarg.h>
+#include <unistd.h>
+#include <signal.h>
+#include <execinfo.h>
 
 #include <typelite/im.h>
 
 #define TL_USER_DIR_SUFFIX ".local/share/typelite"
+
+/* ------------------------------------------------------------------ */
+/* 调试飞行记录仪（T-020a 排障用；收口后移除）                        */
+/* 追加写 ~/.local/share/typelite/engine-debug.log：spawn/连接/  */
+/* tl_open 结果/焦点事件/每个按键的到达与裁决，上限 TL_DBG_LOG_MAX 行 */
+/* 崩溃信号（SIGSEGV 等）经 signal handler 打印调用栈后退出          */
+/* ------------------------------------------------------------------ */
+#define TL_DBG_LOG_MAX 400
+static FILE *g_tldbg;
+static int g_tldbg_n;
+
+static void tldbg(const char *fmt, ...) G_GNUC_PRINTF(1, 2);
+static void tldbg(const char *fmt, ...)
+{
+    if (!g_tldbg || g_tldbg_n >= TL_DBG_LOG_MAX)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    ++g_tldbg_n;
+    vfprintf(g_tldbg, fmt, ap);
+    fputc('\n', g_tldbg);
+    fflush(g_tldbg);
+    va_end(ap);
+}
+
+static void tl_crash_handler(int sig)
+{
+    void *bt[32];
+    int n = backtrace(bt, 32);
+    if (g_tldbg) {
+        fprintf(g_tldbg, "!!! CRASH sig=%d backtrace:\n", sig);
+        backtrace_symbols_fd(bt, n, fileno(g_tldbg));
+        fflush(g_tldbg);
+    }
+    _exit(128 + sig);
+}
+
+static void tl_crash_install(void)
+{
+    int sigs[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    for (unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
+        signal(sigs[i], tl_crash_handler);
+}
+
+static void tldbg_open(void)
+{
+    gchar *dir = g_build_filename(g_get_home_dir(), TL_USER_DIR_SUFFIX, NULL);
+    gchar *file = g_build_filename(dir, "engine-debug.log", NULL);
+    g_mkdir_with_parents(dir, 0700);
+    g_tldbg = fopen(file, "a");
+    if (g_tldbg) {
+        GDateTime *now = g_date_time_new_now_local();
+        gchar *ts = g_date_time_format(now, "%F %T");
+        fprintf(g_tldbg, "---- spawn pid=%ld at %s ----\n", (long)getpid(), ts);
+        fflush(g_tldbg);
+        g_free(ts);
+        g_date_time_unref(now);
+    }
+    g_free(dir);
+    g_free(file);
+}
 
 /* ------------------------------------------------------------------ */
 /* GObject 样板                                                       */
@@ -85,24 +150,27 @@ static void update_ui(IBusEngine *engine)
         ibus_engine_hide_preedit_text(engine);
     }
 
-    /* 候选表 */
+    /* 候选表
+     * 引用计数契约（ibus 1.5 实测源码）：ibus_lookup_table_append_candidate
+     * 用 g_object_ref_sink——新建的浮动引用被表直接接管（计数不增、表持有）。
+     * 因此 append 之后【禁止】unref；clear() 时由表统一释放。
+     * （T-020a 排障：此前的 unref 使候选对象提前释放，表内存留悬空指针，
+     *  update_lookup_table 序列化时 SIGSEGV——真机首键必崩的根因。）
+     */
     if (r->candidate_count > 0) {
         ibus_lookup_table_clear(self->table);
         for (int i = 0; i < r->candidate_count; ++i) {
-            IBusText *t = ibus_text_new_from_string(r->candidates[i].text);
+            const char *disp = r->candidates[i].text;
+            gchar buf[64];
             /* 反查/拼音路径把五笔码注释放候选后（打字顺带学码） */
             if (strncmp(r->candidates[i].comment, "W:", 2) == 0 &&
                 r->candidates[i].source == TLC_SRC_PINYIN) {
-                gchar buf[64];
                 g_snprintf(buf, sizeof(buf), "%s  %s", r->candidates[i].text,
                            r->candidates[i].comment);
-                IBusText *ct = ibus_text_new_from_string(buf);
-                ibus_lookup_table_append_candidate(self->table, ct);
-                g_object_unref(ct);
-            } else {
-                ibus_lookup_table_append_candidate(self->table, t);
+                disp = buf;
             }
-            g_object_unref(t);
+            IBusText *t = ibus_text_new_from_string(disp);
+            ibus_lookup_table_append_candidate(self->table, t);
         }
         ibus_lookup_table_set_cursor_pos(self->table, (guint)r->highlighted);
         ibus_engine_update_lookup_table(engine, self->table, TRUE);
@@ -119,7 +187,11 @@ static gboolean feed(IBusEngine *engine, uint32_t key, uint32_t mods)
     if (!self->svc)
         return FALSE; /* inert 守卫（dict 缺失） */
 
+    tldbg("feed: enter TL key=%#x mods=%#x", key, mods);
     const gboolean handled = tl_key(self->svc, key, mods, &self->last);
+    tldbg("feed: tl_key ret=%d action=%d preedit='%s' cands=%d",
+          handled, self->last.action, self->last.preedit,
+          self->last.candidate_count);
 
     if (handled &&
         (self->last.action == TLA_COMMIT || self->last.action == TLA_COMMIT_CLEAR ||
@@ -129,10 +201,12 @@ static gboolean feed(IBusEngine *engine, uint32_t key, uint32_t mods)
         g_object_unref(t);
     }
 
+    tldbg("feed: pre-update_ui");
     if (handled)
         update_ui(engine);
     else
         update_ui(engine); /* 直通键也可能改变状态（无候选清码路径），统一刷新 */
+    tldbg("feed: post-update_ui");
 
     /* COMMIT_PASS：已上屏，本键继续转发应用（返回 FALSE） */
     if (handled && self->last.action == TLA_COMMIT_PASS)
@@ -160,14 +234,18 @@ static gboolean process_key_event(IBusEngine *engine, guint keyval,
     if (state & IBUS_RELEASE_MASK)
         return FALSE;
 
+    tldbg("key in: keyval=%#x state=%#x", keyval, state);
+
     /* 修饰键组合（Shift 大写/Ctrl 快捷键等）交还应用/框架 */
     uint32_t mods = 0;
     if (state & IBUS_SHIFT_MASK)  mods |= TLM_SHIFT;
     if (state & IBUS_CONTROL_MASK) mods |= TLM_CTRL;
     if (state & IBUS_MOD1_MASK)    mods |= TLM_ALT;
     if (state & (IBUS_SUPER_MASK | IBUS_HYPER_MASK | IBUS_META_MASK |
-                 IBUS_LOCK_MASK))
+                 IBUS_LOCK_MASK)) {
+        tldbg("direct: super/hyper/meta/lock -> pass");
         return FALSE; /* Super/大写锁定：不打断（引擎 sees mods 0 但被我们拦下直通） */
+    }
 
     /* 键值翻译：X11 keysym → TLK_* / ASCII（契约：0x20 保留，空格必须传 TLK_SPACE） */
     uint32_t key = 0;
@@ -188,20 +266,35 @@ static gboolean process_key_event(IBusEngine *engine, guint keyval,
         case IBUS_Down:      key = TLK_DOWN; break;
         case IBUS_Prior:     key = TLK_PAGE_UP; break;
         case IBUS_Next:      key = TLK_PAGE_DOWN; break;
-        default: return FALSE; /* 功能键/F-键等 */
+        default:
+            tldbg("direct: unhandled keyval -> pass");
+            return FALSE; /* 功能键/F-键等 */
         }
     }
 
-    return feed(engine, key, mods);
+    const gboolean handled = feed(engine, key, mods);
+    const TypeLiteEngine *self = TYPELITE_ENGINE(engine);
+    tldbg("key out: TL=%#x handled=%d action=%d preedit='%s' cands=%d\"%s\"",
+          key, handled, self->last.action, self->last.preedit,
+          self->last.candidate_count, self->last.commit_text);
+    return handled;
 }
 
 static void engine_reset(IBusEngine *engine)
 {
+    tldbg("event: reset");
     clear_composition(engine);
+}
+
+static void engine_focus_in(IBusEngine *engine)
+{
+    (void)engine;
+    tldbg("event: focus_in");
 }
 
 static void engine_focus_out(IBusEngine *engine)
 {
+    tldbg("event: focus_out");
     /* v1 限制：单 TLService 共享，切换焦点即清码（防跨应用串扰） */
     clear_composition(engine);
     ibus_engine_hide_lookup_table(engine);
@@ -210,11 +303,13 @@ static void engine_focus_out(IBusEngine *engine)
 
 static void engine_enable(IBusEngine *engine)
 {
+    tldbg("event: enable");
     clear_composition(engine);
 }
 
 static void engine_disable(IBusEngine *engine)
 {
+    tldbg("event: disable");
     clear_composition(engine);
 }
 
@@ -225,6 +320,7 @@ static void candidate_clicked(IBusEngine *engine, guint index,
 {
     if (index >= 9)
         return;
+    tldbg("candidate_clicked: index=%u", index);
     /* 引擎数字选词即提交（与键盘 1-9 完全同一路径） */
     feed(engine, '1' + (uint32_t)index, 0);
 }
@@ -242,9 +338,13 @@ static void typelite_engine_init(TypeLiteEngine *self)
     g_mkdir_with_parents(user_dir, 0700);
 
     self->svc = tl_open(user_dir, data_dir);
-    if (!self->svc)
+    if (!self->svc) {
         g_warning("TypeLite: tl_open failed (dict missing at %s?) — inert mode",
                   data_dir);
+        tldbg("init: tl_open FAILED (inert) user=%s data=%s", user_dir, data_dir);
+    } else {
+        tldbg("init: tl_open ok user=%s data=%s", user_dir, data_dir);
+    }
     self->table = ibus_lookup_table_new(10, 0, TRUE, TRUE);
     g_object_ref_sink(self->table);
 
@@ -280,6 +380,7 @@ static void typelite_engine_class_init(TypeLiteEngineClass *klass)
     IBusEngineClass *eklass = IBUS_ENGINE_CLASS(klass);
     eklass->process_key_event = process_key_event;
     eklass->reset = engine_reset;
+    eklass->focus_in = engine_focus_in;
     eklass->focus_out = engine_focus_out;
     eklass->enable = engine_enable;
     eklass->disable = engine_disable;
@@ -300,6 +401,8 @@ int main(int argc, char **argv)
 {
     (void)argc; /* ibus_init 自处理；不接 CLI 参数 */
     (void)argv;
+    tldbg_open();
+    tl_crash_install();
     ibus_init();
 
     IBusBus *bus = ibus_bus_new();
@@ -309,8 +412,10 @@ int main(int argc, char **argv)
     if (!ibus_bus_is_connected(bus)) {
         g_printerr("TypeLite: cannot connect to ibus-daemon "
                    "(set IBUS_ADDRESS, or let ibus-daemon launch me)\n");
+        tldbg("main: bus NOT connected -> exit");
         return 1;
     }
+    tldbg("main: bus connected");
 
     IBusFactory *factory = ibus_factory_new(ibus_bus_get_connection(bus));
     g_object_ref_sink(factory);

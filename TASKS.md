@@ -36,7 +36,7 @@
 
 | 编号 | 任务 | 状态 | 备注 |
 |---|---|---|---|
-| T-020 | Linux：ibus 引擎 + 框架候选 UI（原 Fcitx5 方案作废） | 🟡 | 代码全量落盘、部署冒烟通过；注册机制按 D-019 修复（typelite.xml + textdomain + IBUS_COMPONENT_PATH，strace+write-cache 验证）；systemd 崩溃循环已清——待 T-020a 真机激活验收 |
+| T-020 | Linux：ibus 引擎 + 框架候选 UI（原 Fcitx5 方案作废） | 🟡 | 代码全量落盘、部署冒烟通过；D-019 注册修复；**D-020 首键 SIGSEGV 已修**（候选表误 unref，无头三路径全过）——待 T-020a 真机验收 |
 | T-020a | ibus 引擎激活与真机验收：wqvb/nihao/zni 三路径 + 日用转正 | ⏳ | 部署后执行；验收通过后 T-020 ✅ |
 | T-020b | 每输入上下文独立状态（ABI v3 会话句柄；v1 单实例 focus_out 清码） | ⏳ | 视日用体验决定优先级 |
 
