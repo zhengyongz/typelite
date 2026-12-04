@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TypeLite ibus component：由 CMake configure 生成，exec 为用户级安装路径 -->
+<component>
+	<name>org.freedesktop.IBus.TypeLite</name>
+	<description>TypeLite Component (wubi86 + pinyin mix)</description>
+	<exec>@ENGINE_EXEC@</exec>
+	<version>@ENGINE_VERSION@</version>
+	<author>zhengyongz &lt;sdzyz@hotmail.com&gt;</author>
+	<license>MIT</license>
+	<homepage>https://github.com/zhengyongz/typelite</homepage>
+
+	<engines>
+		<engine>
+			<name>typelite</name>
+			<longname>TypeLite 五笔拼音混输</longname>
+			<description>五笔86 与拼音混输：四码/简码五笔优先，忘码直接打拼音（同窗候选），z 开头反查五笔码</description>
+			<language>zh_CN</language>
+			<license>MIT</license>
+			<author>zhengyongz</author>
+			<icon>ibus-typelite</icon>
+			<symbol>五</symbol>
+			<layout>us</layout>
+		</engine>
+	</engines>
+</component>

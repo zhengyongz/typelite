@@ -1,11 +1,12 @@
 # TypeLite CI —— 三平台试构建 + 严格告警 + Sanitizer
 # （DocLite 同款口径：push master 触发）
 #
-# 三个 job 分工：
+# 四个 job 分工：
 #   build     三平台编译同一份核心，验证 C 工程与 C ABI 契约的可移植性
 #   strict    严格告警集 + -Werror（本项目典型 bug 是缓冲区/编码边界，
 #             把本地严格度固定进 CI —— 2026-12-03 审查 R-112）
 #   sanitize  ASan + UBSan 跑测试（内存越界/UB 第一时间暴露）
+#   ibus      阶段 2 Linux 接入层编译验证（装 libibus-1.0-dev 后构建）
 #
 # 阶段 1 T-011 后可再补：跨平台行为一致性用例（同一按键序列在各平台
 # 产出一致的 TLResult，R-116——这才是引擎先行架构的核心验收）。
@@ -72,3 +73,18 @@ jobs:
 
       - name: Smoke
         run: ctest --test-dir build-asan --output-on-failure
+
+  ibus:
+    name: ibus engine (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libibus-1.0-dev
+        run: sudo apt-get update && sudo apt-get install -y libibus-1.0-dev
+
+      - name: Configure
+        run: cmake -S . -B build-ibus -DCMAKE_BUILD_TYPE=Release -DTL_BUILD_IBUS=ON
+
+      - name: Build
+        run: cmake --build build-ibus -j

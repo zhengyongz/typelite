@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-04 深夜 · 阶段：1 引擎核心完成（T-004~T-011 全部通过；待阶段 2 开工确认）
+> 更新：2026-12-04 午后 · 阶段：2 进行中（ibus 引擎已部署、运行时冒烟通过；待真机激活 T-020a）
 
 ## 一、项目定位
 
@@ -14,7 +14,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 |---|---|---|---|---|
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
-| 2 Linux | Fcitx5 addon（框架 UI 优先） | ⏳ | 主力机日用一周无致命伤 | 几天~1 周 |
+| 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 代码落盘+部署+冒烟通过，待真机激活验收 | 主力机日用一周无致命伤 | 几天~1 周 |
 | 3 Windows | TSF + 自绘候选窗 | ⏳ | 浏览器/微信/Office 可用 | 1~3 周 |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
@@ -40,6 +40,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | D-015 | **一级简码多候选现实**（极点表 k=中/口、g=一/王）：allow_direct_commit 语义="空格可直上屏"不要求唯一；阶段 1 一律不自动上屏 | 2026-12-04 数据复核 |
 | D-016 | **用户词典与配置落地**（T-008/009）：user/dict.json（learn/custom/blocked）+ user/config.json（6 键），均手工可编辑+tl_reload 热生效；学习重排入评分公式；自造词取码自动派生。文件规格 docs/userdata.md | 2026-12-04 |
 | D-017 | **ABI v2.2**（纯追加）：tl_user_add / tl_user_delete / tl_user_block 三入口；同时修复 dict_store 重入不清、配置损坏不回默认两缺陷 | 2026-12-04 |
+| D-018 | **Linux 框架改接 ibus**（阶段 2 开工实测推翻原假设：主力机实际运行 ibus，极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin；无 Fcitx5 包，im-config 残留 fcitx5 签名系 2025 试装痕迹）。D-009 的 Fcitx5 部分作废，候选窗同样用框架 UI（lookup table） | 2026-12-04 用户拍板 |
 
 ## 四、待拍板（Q 表）
 
@@ -72,7 +73,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | ⚪ L5（R-115）Linux 别自绘候选窗 | 建议 | ✅ D-009 框架 UI 优先，自绘后置 T-025 |
 | ⚪ L6（R-116）CI 证明不了行为一致 | 建议 | ⏳ 阶段 1 冒烟已用真实数据跑同一引擎；三平台接入层就位后补跨平台 TLResult 一致性用例（T-020 后） |
 
-## 六、阶段 1 实现记录（2026-12-04，两轮完成）
+## 六、实现记录（阶段 1 于 2026-12-04 两轮完成）
 
 **首轮（数据+引擎核心）**：
 - 数据：极点码表 + AOSP 拼音同源导入（五笔单字 25861/词组 67875/拼音 100693/音节 415，3.4MB 入库随 CI）
@@ -87,12 +88,17 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 - T-011 验收：10 词+标点段落全对（含数字选词）；T-070 冷启基线实测 0.45s
 - 三套构建全绿；学习重排/历史压制行为均按设计验证通过
 
+**阶段 2（进行中，2026-12-04）**：
+- libibus-1.0-dev 1.5.34~rc2 安装，install-user.sh 构建部署成功（部署四件套核验通过）
+- 运行时冒烟收口：失败根因是手工裸跑 shell 缺 IBUS_ADDRESS（ibus 按 DISPLAY 命中旧地址文件；本机为 Wayland 会话，活跃 daemon 地址在 wayland-0 文件）——代码无 bug，daemon 拉起场景必注入地址；main 顺手加 ibus_bus_is_connected 检查 + 友好报错
+- 待真机激活（T-020a）：ibus restart + GNOME 添加 TypeLite + 三路径验收 → 日用转正
+
 **遗留**：T-070 二进制缓存延至阶段 2 初；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）
 
 ## 七、环境与工具备忘
 
 - 主力机 Ubuntu 24.04 · g++ 15.2.0 · /usr/bin/python3 = 3.14（pip user 脚本装在 3.12 下，故 ~/.local/bin/cmake 断链——按 D-006 直引内嵌二进制）
-- 阶段 0~1 无任何 apt 新依赖；阶段 2 仅 libfcitx5-dev（候选窗走框架 UI 后无需 GTK 开发包；做自绘增强 T-025 时再补）
+- 阶段 0~1 无任何 apt 新依赖；阶段 2 已装 libibus-1.0-dev 1.5.34~rc2（apt，需 sudo）；自绘增强 T-025 时无额外系统依赖
 - GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
 - 审查报告存档：Obsidian Vault/检查typelite-阶段0骨架审查_20261203.md（只读，未修改）

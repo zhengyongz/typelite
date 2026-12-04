@@ -11,12 +11,19 @@ else()
     add_compile_options(-Wall -Wextra)
 endif()
 
-# 阶段 1：引擎 + imrepl（POSIX raw 终端，Windows 不构建）+ 测试。
-# 三个平台接入层（platform/win、platform/mac、platform/linux）在各自阶段
-# 到来时加入构建，避免未开始的代码拖累 CI。
+# 阶段 2：引擎 + imrepl（POSIX raw 终端，Windows 不构建）+ 测试 +
+# Linux ibus 接入层（TL_BUILD_IBUS=ON 时，需 libibus-1.0-dev）。
+# Windows/macOS 接入层在阶段 3/4 加入构建。
+option(TL_BUILD_IBUS "Build the Linux ibus engine (needs libibus-1.0-dev)" OFF)
 enable_testing()
 add_subdirectory(engine)
 if (NOT WIN32)
     add_subdirectory(imrepl)
 endif()
 add_subdirectory(tests)
+if (TL_BUILD_IBUS)
+    if (NOT UNIX)
+        message(FATAL_ERROR "TL_BUILD_IBUS 仅支持 Linux/UNIX")
+    endif()
+    add_subdirectory(platform/linux)
+endif()

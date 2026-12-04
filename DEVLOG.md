@@ -2,6 +2,22 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-04（午后）· 阶段 2 部署与冒烟收口：引擎运行时验证通过（T-020）
+
+- **依赖与部署**：libibus-1.0-dev 1.5.34~rc2 已装；install-user.sh 一键构建部署成功，部署四件套核验（二进制可执行 / component XML 校验通过 / 码表 3.2M 就位 / 零告警构建）。
+- **运行时冒烟排查（首次失败 → 收口）**：独立运行引擎报 `ibus_factory_new: assertion 'G_IS_DBUS_CONNECTION' failed`。根因：测试 shell 缺 `IBUS_ADDRESS` 环境变量，ibus 按 `DISPLAY=:0` 读到的是 5 月 26 日的旧地址文件（对应 daemon 已死）；本机实为 Wayland 会话，活跃 daemon（`-drx`）地址在 `~/.config/ibus/bus/…-unix-wayland-0`。export 活跃地址后冒烟即过（exit=124，主循环正常）→ **代码无 bug**；真实运行时 ibus-daemon 拉起引擎必然注入地址，该失败只出现在手工裸跑场景。
+- **顺手加固**：main 加 `ibus_bus_is_connected` 检查 + 友好报错（对齐 ibus-table 等主流引擎做法），无地址时 exit=1 带提示，不再裸断言崩溃。
+- **待用户激活（T-020a）**：`ibus restart` → GNOME 添加「TypeLite」→ 三路径验收（wqvb␠ / nihao␠ / zni）→ 日用转正。
+
+## 2026-12-04 · 阶段 2 开工：框架判定纠正 + ibus 引擎落盘（T-020）
+
+- **重大环境事实纠正（D-018）**：开工前的环境核查发现主力机实际运行 **ibus**（极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin、GNOME 默认框架），并非方案假设的 Fcitx5——机上无任何 fcitx5 包；im-config 残留的 fcitx5 签名系 2025 年试装痕迹。原 D-009 的 Fcitx5 路线建立在审查时的错误推断上。用户拍板改接 ibus：零系统改动、装上即用，ibus C API 对接自有 C ABI 与 ibus-libpinyin 同路线。审查报告对 Fcitx5 的论证（R-115 候选窗用框架 UI）移植到 ibus 同样成立。
+- **typelite-ibus.c（接入层"传声筒"）**：GObject/IBusEngine 子类；键值翻译（keysym→TLK_*/ASCII，空格=TLK_SPACE 契约）；preedit=模式指示+编码串（下划线属性）；IBusLookupTable 渲染候选（反查/拼音路径候选后附 W: 码）；commit_string 上屏；candidate-clicked 信号复用数字选词同一路径；TLA_COMMIT_PASS=commit+返回 FALSE 让键继续走；Super/Hyper/Meta/CapsLock 直通不劫持；focus_out/reset 清码。
+- **已知取舍（T-020b）**：TLService 单实例共享所有输入上下文，focus_out 清码防跨窗口串扰——切换应用时未上屏编码丢失；每上下文独立状态需 ABI v3，视日用体验再立项。
+- **部署全家用户级（部署无 sudo）**：~/.local/libexec/typelite-ibus-engine + ~/.local/share/ibus/component/org.freedesktop.IBus.TypeLite.component（component 格式参照 /usr/share/ibus/component/libpinyin.xml）+ ~/.local/share/typelite/dict 码表；tools/install-user.sh 一键构建部署（自动适配 D-006 的 cmake 断链）。
+- **外围**：根 CMake 加 TL_BUILD_IBUS 选项（默认 OFF，三平台矩阵不受影响）；CI 新增第四个 job "ibus engine (ubuntu)"（apt 装 libibus-1.0-dev + 编译验证）；platform/linux/README 重写为 ibus 路线。
+- **阻塞**：libibus-1.0-dev 安装需 sudo 密码（免密不可用），由大佬执行后继续：编译部署 → 三路径真机验收（wqvb␠ / nihao␠ / zni）→ 日用转正。
+
 ## 2026-12-04（深夜）· 阶段 1 收口：用户词典 + 配置系统 + 长文验收（T-008/009/011）
 
 - **新模块**：json.{h,cpp}（零依赖 mini-JSON：递归下降、深度上限 24、\uXXXX 含代理对、原子写盘工具）、config.{h,cpp}、user_dict.{h,cpp}（learn/custom/blocked 三段式，4096 条 LRU 淘汰、32 次自动落盘）。
