@@ -10,12 +10,15 @@
 
 add_executable(typelite-server server.cpp)
 target_link_libraries(typelite-server PRIVATE typelite shell32 ole32)
-# /utf-8：源文件、引擎 ABI 字符串（UTF-8）按 UTF-8 解释，防 ACP 乱码
-target_compile_options(typelite-server PRIVATE /utf-8)
+# /utf-8 仅 MSVC（clang/mingw 驱动不认）：源文件、引擎 ABI 字符串
+# （UTF-8）按 UTF-8 解释，防 ACP 乱码
+target_compile_options(typelite-server PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 
 add_executable(tsf-probe tsf-probe.cpp)
-# probe 只用 im.h 类型 + 协议头（IPC 客户端），不链引擎
-target_compile_options(tsf-probe PRIVATE /utf-8)
+# probe 是纯 IPC 客户端（不链引擎、不含引擎符号）：显式取 ABI 头路径
+# ——不链 typelite 就不会传递其 PUBLIC include（CI 实测 C1083 教训）
+target_include_directories(tsf-probe PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+target_compile_options(tsf-probe PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 
 # ctest 冒烟：probe 自动拉起 server（继承本测试注入的环境变量）
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/probe-user")
