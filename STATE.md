@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-07 下午 · 阶段：3 已开工（T-030a 代码落地待 CI 验证）；阶段 2 日用观察期至 12-11（T-020/020a ✅）
+> 更新：2026-12-07 下午 · 阶段：3 进行中（T-030a ✅ CI 全绿；下一步 T-030b TSF DLL）；阶段 2 日用观察期至 12-11（T-020/020a ✅）
 
 ## 一、项目定位
 
@@ -15,7 +15,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
 | 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 日用观察期（T-020/020a ✅，至 12-11 一周无致命伤即收口） | 主力机日用一周无致命伤 | 几天~1 周（观察期一周） |
-| 3 Windows | TSF DLL + typelite-server + IPC + 自绘候选窗（D-021） | 🟡 T-030a 代码落地，待 CI Windows 验证 | 浏览器/微信/Office 可用 | 3~4 周（含真机往返） |
+| 3 Windows | TSF DLL + typelite-server + IPC + 自绘候选窗（D-021） | 🟡 T-030a ✅（CI 全绿，端到端无头冒烟在 runner 实跑）；T-030b/c/d 待开 | 浏览器/微信/Office 可用 | 3~4 周（含真机往返） |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
 
@@ -103,10 +103,10 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 **阶段 3（进行中，2026-12-07 开工）**：
 - Weasel 源码通读完成（GitHub API 拉取 WeaselTSF/WeaselUI/WeaselIPC 关键文件，本地只读研究）；架构借鉴定案见 D-021
-- T-030a 落地：platform/win/ 三件（proto.h / server.cpp / tsf-probe.cpp）+ 构建集成（if (WIN32) 自动构建）+ ctest 无头冒烟（tsf_probe，CI windows job 顺带验证）
-- 本地回归：Linux 常规构建 + ctest 全绿；proto.h 布局 GCC x64 验证 868 一致（跨编译器布局一致性佐证）
-- **server/probe 是纯 Windows API 代码，本地无法编译**：首过验证靠 CI windows-latest，迭代成本已知（push→CI 约 5~10 分钟）
-- 真机验证待 T-030d（产物分发方案：GitHub Actions artifact 下载或 pre-release，用户登录自己的仓库即可）
+- **T-030a ✅（CI 全绿 6/6，2026-12-07）**：platform/win/ 三件（proto.h / server.cpp / tsf-probe.cpp）+ 构建集成（if (WIN32) 自动构建）+ ctest 无头冒烟。windows job 的 tsf_probe 在 runner 上真实跑通：probe 拉起 typelite-server → 真词典加载 → 管道 IPC → 三路径断言（wqvb␠/nihao␠→你好、zni 反查）→ SHUTDOWN 持久化退出
+- 排障两根因（详见 DEVLOG）：①probe 不链 typelite 则不传递其 PUBLIC include（C1083）→ 显式 target_include_directories；②缺 <string>；另 /utf-8 改生成器表达式限 MSVC。**CI 日志匿名不可读的破局：Build 失败时 ::error 转广播 annotations（匿名 API 可读）+ 本地 llvm-mingw 交叉编译防线（.temp/ 存档）**
+- Linux 侧零改动（引擎/ibus 未动）；本地常规构建+冒烟全绿回归
+- 下一步 T-030b：TSF DLL 骨架（COM 注册 + 按键 sink + 内嵌组合串）；真机验证待 T-030d（产物分发：GitHub Actions artifact 下载或 pre-release）
 
 ## 七、环境与工具备忘
 
@@ -118,5 +118,6 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 - GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
 - 审查报告存档：Obsidian Vault/检查typelite-阶段0骨架审查_20261203.md（只读，未修改）
-- **Windows 测试机（阶段 3）**：1366×768 Windows 10 中文版（用户另一台机器）；主力开发在 Ubuntu，Windows 代码本地无法编译，靠 CI windows-latest（自带 MSVC + Windows SDK）验证，真机验收由用户配合
+- **Windows 测试机（阶段 3）**：1366×768 Windows 10 中文版（用户另一台机器）；主力开发在 Ubuntu，Windows 代码靠「本地 llvm-mingw 交叉编译防线（.temp/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64，便携免 sudo）+ CI windows-latest」双层验证，真机验收由用户配合
+- **CI 日志匿名不可读**：Actions job logs API 匿名 403、网页日志要登录；**破局钩子已入仓**——Build 失败时错误行经 `::error::` 转 annotations（匿名 API 可读，ci.yml build job）；llvm-mingw 特有差异备忘：wmain 需 -municode、KNOWNFOLDERID 需 -luuid、engine strtol 原型在 llvm-mingw libc++ 头下报错（工具链自身问题）
 - Weasel 研究存档：.temp/weasel-src/（只读参考，不入仓）；仓库 clone 太大超时，用 GitHub raw/API 拉关键文件即可
