@@ -34,8 +34,19 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build
-        run: cmake --build build --config Release
+      - name: Build (errors -> annotations)
+        shell: bash
+        run: |
+          # 失败时把编译/链接错误行广播为 annotations（匿名 API 可读，
+          # 解决 Actions 日志需登录才能看的排障盲区，2026-12-07）
+          set -o pipefail
+          cmake --build build --config Release 2>&1 | tee build-output.log || {
+            grep -iE ": error |fatal error|LNK[0-9]+" build-output.log | head -40 \
+              | while IFS= read -r line; do
+                  echo "::error title=build::$line"
+                done
+            exit 1
+          }
 
       - name: Smoke
         run: ctest --test-dir build --build-config Release --output-on-failure
