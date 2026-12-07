@@ -13,7 +13,9 @@ endif()
 
 # 阶段 2：引擎 + imrepl（POSIX raw 终端，Windows 不构建）+ 测试 +
 # Linux ibus 接入层（TL_BUILD_IBUS=ON 时，需 libibus-1.0-dev）。
-# Windows/macOS 接入层在阶段 3/4 加入构建。
+# 阶段 3：Windows 接入层（D-021：TSF DLL + server + IPC；纯 Windows
+# SDK 零外部依赖，Win32 自动构建，CI build job + ctest 覆盖）。
+# macOS 接入层在阶段 4 加入构建。
 option(TL_BUILD_IBUS "Build the Linux ibus engine (needs libibus-1.0-dev)" OFF)
 enable_testing()
 add_subdirectory(engine)
@@ -26,4 +28,7 @@ if (TL_BUILD_IBUS)
         message(FATAL_ERROR "TL_BUILD_IBUS 仅支持 Linux/UNIX")
     endif()
     add_subdirectory(platform/linux)
+endif()
+if (WIN32)
+    add_subdirectory(platform/win)
 endif()

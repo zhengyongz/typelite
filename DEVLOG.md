@@ -2,6 +2,20 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-07（下午）· 阶段 3 开工：Windows 架构拍板 + T-030a 落地（server + IPC + 探针）
+
+用户确认阶段 2 完成、可进下一阶段。按流程先通读小狼毫再出方案，四项拍板后开工：
+
+- **Weasel 通读（台账要求的开工前置）**：GitHub API 拉源码研读 WeaselTSF/（主类接口集、KeyEventSink 双阶段怪癖处理、Register 注册流、CandidateList UIElement 模式）与 WeaselUI/（自绘面板）。关键结论：**Weasel 架构 = TSF DLL（每应用进程一份）+ 独立 server 进程（引擎单实例）+ 命名管道 IPC**——解决词典冷启×N、内存×N、用户词典多进程写盘互相覆盖三个必然问题。按键流采用“OnTestKeyDown 即执行 + pending 去重”（兼容 QQ2012 只发 OnKeyDown、Word 2010 多次 OnTestKeyDown 的应用怪癖）。
+- **D-021 用户拍板（四项）**：①server + IPC 架构（弃进程内直连）；②候选窗 MVP 走普通自绘窗口（不实现 ITfUIElement，UWP 兼容留 T-035 观察）；③测试机 = 1366×768 Windows 10 中文版；④T-040 不顺带（聚焦 TSF）。
+- **T-030a 落地（三件）**：
+  - `proto.h`——IPC wire 契约 v1：定长 POD 直传（同源构建产物，`static_assert` 编译期锁布局：req=24 / TLResult=868 / resp=884，本地 GCC 已验证跨编译器布局一致）；四命令 PING/KEY/RELOAD/SHUTDOWN；**响应头 `eaten` 字段回传 tl_key 布尔**（直通判断的单一信号源，不靠零值推断）。
+  - `server.cpp`——typelite-server.exe：单实例互斥（Local\ mutex）；管道多连接线程 + 引擎全局锁串行（TLService 非线程安全）；SHUTDOWN 持锁 tl_close（持久化用户词典）后 ExitProcess；目录解析优先级 命令行 > TL_USER_DIR/TL_DATA_DIR 环境变量（ctest/CI 注入口）> 默认（%APPDATA%\TypeLite\user 自动创建 / exe 同目录 dict）。
+  - `tsf-probe.cpp`——探针三模式：断言（三路径与 Linux 端 T-020a 验收口径对齐：wqvb␠→你好、nihao␠→你好、zni 反查含 W: 注释）、--ping、-i 交互（真机手验/复现用）；自动拉起 server（管道未就绪时 spawn + 轮询）且只关停自己拉起的实例。
+- **构建集成**：顶层 `if (WIN32) add_subdirectory(platform/win)`（零开关自动构建，CI windows-latest build job 顺带覆盖）；ctest 注册 `tsf_probe`（env 注入临时 user_dir + 源码树 dict）——**server + IPC + 引擎端到端无头冒烟进 CI**；新目标加 `/utf-8`（防 MSVC 按 ACP 误读源文件与字符串）。
+- **本地回归**：Linux 常规构建 + ctest 全绿（WIN32 分支不影响）；proto.h 布局在 GCC x64 验证 868 一致。server/probe 是纯 Windows API 代码，本地无法编译——首过验证靠 CI windows job，这是已知迭代成本。
+- 坑：proto.h 一次 multiedit 把块注释 `/*` 写坏成 `/ *`（工具替换边界踩到注释前导斜杠），本地 GCC 语法检查抓出后修复；**新增 Windows 头文件也应先过一遍本地 g++ 语法检查**（include 得到的情况下），白捡一道防线。
+
 ## 2026-12-07（晨）· 粤语字核查 + 授权合规收口 + tl-sendkey 完全体 + 电源设置
 
 用户日报三题，逐题收口：

@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-04 深夜 · 阶段：2 日用观察期（T-020/T-020a ✅ 真机验收通过；至 12-11 一周无致命伤即阶段收口）
+> 更新：2026-12-07 下午 · 阶段：3 已开工（T-030a 代码落地待 CI 验证）；阶段 2 日用观察期至 12-11（T-020/020a ✅）
 
 ## 一、项目定位
 
@@ -15,7 +15,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
 | 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 日用观察期（T-020/020a ✅，至 12-11 一周无致命伤即收口） | 主力机日用一周无致命伤 | 几天~1 周（观察期一周） |
-| 3 Windows | TSF + 自绘候选窗 | ⏳ | 浏览器/微信/Office 可用 | 1~3 周 |
+| 3 Windows | TSF DLL + typelite-server + IPC + 自绘候选窗（D-021） | 🟡 T-030a 代码落地，待 CI Windows 验证 | 浏览器/微信/Office 可用 | 3~4 周（含真机往返） |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
 
@@ -43,6 +43,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | D-018 | **Linux 框架改接 ibus**（阶段 2 开工实测推翻原假设：主力机实际运行 ibus，极点五笔86 = ibus-table-wubi、拼音 = ibus-libpinyin；无 Fcitx5 包，im-config 残留 fcitx5 签名系 2025 试装痕迹）。D-009 的 Fcitx5 部分作废，候选窗同样用框架 UI（lookup table） | 2026-12-04 用户拍板 |
 | D-019 | **用户级注册改走 `IBUS_COMPONENT_PATH`**（ibus 上游 `#if 0` 不支持用户目录 + registry 只认 `.xml` 后缀 + `<textdomain>` 必填）：部署名 `typelite.xml`、补 textdomain、写 `~/.config/environment.d/60-typelite.conf` 注入环境变量；**值必须双路径"用户目录:系统目录"——该变量语义是替换而非追加，单设用户目录会把 dconf 等 config 组件全排除，daemon 报 "Can not execute default config program" 退出**（bus/main.c:293）；install-user.sh 部署后自动删 `~/.cache/ibus/bus/registry` 强制 daemon 重扫。同批结论：**Ubuntu 24.04 GNOME 勿用 `ibus restart`**（systemd 管理下引发 90s 崩溃循环，改用 `systemctl --user restart org.freedesktop.IBus.session.GNOME.service`） | 2026-12-04 实证收口 |
 | D-020 | **接入层 GObject 引用计数契约**：存储类 API（`ibus_lookup_table_append_candidate`）用 ref_sink 接管新建对象的浮动引用（计数不增），append 后**禁止 unref**（clear() 统一释放）；signal-emit 类 API（update_preedit_text/commit_text）在 emit 期即序列化，创建方 unref 安全。T-020a 真机首键 SIGSEGV 根因即误 unref 候选（悬空指针序列化时崩）；无头复现/验证工具 tl-sendkey（直连 daemon 自建 IC 注入键）入库 platform/linux/ | 2026-12-04 实证收口 |
+| D-021 | **Windows 侧架构（阶段 3，用户四项拍板）**：①TSF DLL（每应用进程）+ typelite-server 单实例引擎宿主 + 命名管道 `\\.\pipe\typelite-v1` IPC（Weasel 同款；弃进程内直连——词典冷启 0.45s×每应用、内存×N、dict.json 多进程互写丢学习数据三害）；②候选窗 MVP 走普通自绘 Win32 窗口，**不实现 ITfUIElement**（桌面应用全覆盖，UWP 兼容留 T-035 观察，不声明 UIELEMENTENABLED 类别即合规）；③注册走 HKCU\Software\Classes（免管理员，需真机实证 CTF 认账）；④测试机 = 1366×768 Windows 10 中文版；T-040 不顺带。按键流采用 Weasel 模式：OnTestKeyDown 即执行 + pending 去重（兼容 QQ2012 只发 OnKeyDown、Word 多次 OnTestKeyDown 怪癖）。IPC 协议 v1 见 platform/win/proto.h（定长 POD 直传 + static_assert 锁布局 + 响应头 eaten 字段回传直通信号） | 2026-12-07 用户拍板 |
 
 ## 四、待拍板（Q 表）
 
@@ -100,6 +101,13 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 **遗留**：T-070 二进制缓存（冷启 0.45s，日用顺带观察是否有感知延迟再定优先级）；imrepl 演示用 user_dir 需显式指定（默认 cwd 会生成 dict.json，已列 .gitignore）；T-020b 跨应用丢码（ABI v3）视日用体验立项
 
+**阶段 3（进行中，2026-12-07 开工）**：
+- Weasel 源码通读完成（GitHub API 拉取 WeaselTSF/WeaselUI/WeaselIPC 关键文件，本地只读研究）；架构借鉴定案见 D-021
+- T-030a 落地：platform/win/ 三件（proto.h / server.cpp / tsf-probe.cpp）+ 构建集成（if (WIN32) 自动构建）+ ctest 无头冒烟（tsf_probe，CI windows job 顺带验证）
+- 本地回归：Linux 常规构建 + ctest 全绿；proto.h 布局 GCC x64 验证 868 一致（跨编译器布局一致性佐证）
+- **server/probe 是纯 Windows API 代码，本地无法编译**：首过验证靠 CI windows-latest，迭代成本已知（push→CI 约 5~10 分钟）
+- 真机验证待 T-030d（产物分发方案：GitHub Actions artifact 下载或 pre-release，用户登录自己的仓库即可）
+
 ## 七、环境与工具备忘
 
 - 主力机 Ubuntu 24.04 · g++ 15.2.0 · /usr/bin/python3 = 3.14（pip user 脚本装在 3.12 下，故 ~/.local/bin/cmake 断链——按 D-006 直引内嵌二进制）
@@ -110,3 +118,5 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 - GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
 - 审查报告存档：Obsidian Vault/检查typelite-阶段0骨架审查_20261203.md（只读，未修改）
+- **Windows 测试机（阶段 3）**：1366×768 Windows 10 中文版（用户另一台机器）；主力开发在 Ubuntu，Windows 代码本地无法编译，靠 CI windows-latest（自带 MSVC + Windows SDK）验证，真机验收由用户配合
+- Weasel 研究存档：.temp/weasel-src/（只读参考，不入仓）；仓库 clone 太大超时，用 GitHub raw/API 拉关键文件即可
