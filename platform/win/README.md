@@ -22,8 +22,14 @@
       引擎全局锁串行、SHUTDOWN 持久化退出）
 - [x] `tsf-probe.cpp` —— 探针（断言冒烟 / --ping / -i 交互；自动拉起
       与关停 server；ctest 集成）
-- [ ] TSF DLL（T-030b 骨架 + 组合串，T-030c 候选窗）
-- [ ] 安装/卸载（T-030d，HKCU 免管理员 + 登录自启）
+- [x] `tsf/` —— TSF 文本服务 DLL（T-030b）：COM 四件套导出
+      （exports.def）、ITfTextInputProcessor 生命周期、按键 sink
+      （Test 即执行 + pending 去重）、内嵌组合串（EditSession 四类）、
+      HKCU 免管理员注册、IPC 客户端（overlapped 超时直通保护）
+- [x] `tsf-register-check.cpp` —— 注册冒烟工具（CI 无头跑：
+      LoadLibrary → DllRegisterServer → HKCU 断言 → 注销清理断言）
+- [ ] 候选窗自绘（T-030c）
+- [ ] 安装/卸载与登录自启（T-030d，真机端到端验收）
 
 ## 技术路线
 

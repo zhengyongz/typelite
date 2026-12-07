@@ -1,0 +1,8 @@
+; TypeLite TSF —— COM 导出表（MSVC 与 clang/ld 均支持 .def 导出）
+; 由 CMake 自动附加给 typelite-tsf 目标。
+LIBRARY typelite-tsf
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
+    DllRegisterServer   PRIVATE
+    DllUnregisterServer PRIVATE
