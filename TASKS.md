@@ -45,7 +45,7 @@
 | 编号 | 任务 | 状态 | 备注 |
 |---|---|---|---|
 | T-030a | IPC 协议 + typelite-server 引擎宿主 + tsf-probe 探针（含 ctest 无头冒烟） | ✅ | CI Windows 全绿（6/6 job）：tsf_probe 在 runner 上真实拉起 server→管道→引擎→三路径断言→优雅关停；Weasel 已通读（架构借鉴）；排障两根因 C1083 include 传递 + <string>（见 DEVLOG 12-07 下午） |
-| T-030b | TSF DLL 骨架：COM 注册 + 按键 sink + 内嵌组合串 + 上屏（含 TLA_COMMIT_PASS 转发） | ⏳ | 组合串 EditSession 是本阶段技术难点 |
+| T-030b | TSF DLL 骨架：COM 注册 + 按键 sink + 内嵌组合串 + 上屏（含 TLA_COMMIT_PASS 转发） | ✅ | CI 全绿一次过（llvm-mingw 交叉防线首战价值）；tsf_register_check 在 CI 实跑注册/注销链；激活/打字真机验证并入 T-030d |
 | T-030c | 自绘候选窗：GDI 双缓冲、跟随光标防溢出、鼠标点选/滚轮翻页、横排 5 词 | ⏳ | |
 | T-030d | 安装/卸载（HKCU 免管理员）+ 登录自启 + 真机端到端验收 | ⏳ | 测试机：1366×768 Windows 10 中文版 |
 

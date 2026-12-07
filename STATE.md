@@ -1,6 +1,6 @@
 # STATE.md —— 项目状态与决策台账
 
-> 更新：2026-12-07 下午 · 阶段：3 进行中（T-030a ✅ CI 全绿；下一步 T-030b TSF DLL）；阶段 2 日用观察期至 12-11（T-020/020a ✅）
+> 更新：2026-12-07 晚 · 阶段：3 进行中（T-030a/b ✅ CI 全绿；下一步 T-030c 候选窗）；阶段 2 日用观察期至 12-11（T-020/020a ✅）
 
 ## 一、项目定位
 
@@ -15,7 +15,7 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 | 0 奠基 | 骨架 + 审查 + 审查修复 + 建仓推送 | ✅ 全部完成 | 冒烟全过；严格告警零警告；**三平台 CI 绿**（首推即绿，五 job 全过） | ✅ |
 | 1 引擎核心 | 五笔/拼音/混输/词典/配置/imrepl | ✅ T-004~011 全部完成（T-070 缓存优化已实测基线 0.45s，延到阶段 2 初） | imrepl 完成真实长文输入（10 词段落全对） | ✅ |
 | 2 Linux | ibus 引擎（D-018 改接，原 Fcitx5 方案作废） | 🟡 日用观察期（T-020/020a ✅，至 12-11 一周无致命伤即收口） | 主力机日用一周无致命伤 | 几天~1 周（观察期一周） |
-| 3 Windows | TSF DLL + typelite-server + IPC + 自绘候选窗（D-021） | 🟡 T-030a ✅（CI 全绿，端到端无头冒烟在 runner 实跑）；T-030b/c/d 待开 | 浏览器/微信/Office 可用 | 3~4 周（含真机往返） |
+| 3 Windows | TSF DLL + typelite-server + IPC + 自绘候选窗（D-021） | 🟡 T-030a/b ✅（均 CI 全绿；注册链在 CI 实跑）；T-030c/d 待开 | 浏览器/微信/Office 可用 | 3~4 周（含真机往返） |
 | 4 macOS | IMKit（IMKCandidates 优先） | ⏳ | 真机日验通过 | 1~2 周 |
 | 5 发布 | 审查/兼容台账/Releases | ⏳ | 问题 🔴 清零 | 持续 |
 
@@ -104,9 +104,10 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 **阶段 3（进行中，2026-12-07 开工）**：
 - Weasel 源码通读完成（GitHub API 拉取 WeaselTSF/WeaselUI/WeaselIPC 关键文件，本地只读研究）；架构借鉴定案见 D-021
 - **T-030a ✅（CI 全绿 6/6，2026-12-07）**：platform/win/ 三件（proto.h / server.cpp / tsf-probe.cpp）+ 构建集成（if (WIN32) 自动构建）+ ctest 无头冒烟。windows job 的 tsf_probe 在 runner 上真实跑通：probe 拉起 typelite-server → 真词典加载 → 管道 IPC → 三路径断言（wqvb␠/nihao␠→你好、zni 反查）→ SHUTDOWN 持久化退出
+- **T-030b ✅（CI 全绿 6/6 一次过，2026-12-07 晚）**：tsf/ 六模块约 1700 行（主类/组合串/注册/键翻译/IPC 客户端/COM 工厂）+ tsf-register-check 注册冒烟工具。验证链：本地 llvm-mingw 交叉防线（零警告+链接+导出表）→ CI MSVC 编译 + tsf_register_check 实跑 LoadLibrary→注册→HKCU 断言→注销。细节见 DEVLOG 同日条目
 - 排障两根因（详见 DEVLOG）：①probe 不链 typelite 则不传递其 PUBLIC include（C1083）→ 显式 target_include_directories；②缺 <string>；另 /utf-8 改生成器表达式限 MSVC。**CI 日志匿名不可读的破局：Build 失败时 ::error 转广播 annotations（匿名 API 可读）+ 本地 llvm-mingw 交叉编译防线（.temp/ 存档）**
 - Linux 侧零改动（引擎/ibus 未动）；本地常规构建+冒烟全绿回归
-- 下一步 T-030b：TSF DLL 骨架（COM 注册 + 按键 sink + 内嵌组合串）；真机验证待 T-030d（产物分发：GitHub Actions artifact 下载或 pre-release）
+- 下一步 T-030c：自绘候选窗（GDI 双缓冲、跟随光标、鼠标交互）；真机验证待 T-030d（产物分发：GitHub Actions artifact 下载或 pre-release）
 
 ## 七、环境与工具备忘
 

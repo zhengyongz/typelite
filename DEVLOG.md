@@ -2,6 +2,23 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-07（晚）· T-030b 落地：TSF 文本服务 DLL 骨架（CI 全绿一次过）
+
+用户拍板「开工」后连续落地。T-030b = TSF DLL 骨架（COM + 按键 + 组合串 + 注册），约 1700 行 Windows 原生代码：
+
+- **tsf/ 六模块**（全走 IPC 不链引擎，D-021）：
+  - `tsf-main.cpp/h`：TypeliteTSF 主类——ITfTextInputProcessor（Activate 里 Advise 按键/焦点双 sink）、ITfThreadMgrEventSink（文档焦点切走清码，对齐 Linux focus_out）、ITfKeyEventSink（**OnTestKeyDown 即执行 + pending 去重**，Weasel 验证模式：兼容 QQ2012 只发 OnKeyDown、Word 多次 OnTestKeyDown 怪癖）、COM 工厂与 .def 导出四件套。
+  - `tsf-composition.cpp`：内嵌组合串 EditSession 四类（Start/Insert/Update/End）。要点：上屏 = SetText(commit) 原地替换组合串 range；EndSession **先摘当前指针再 EndComposition**（其会同步回调 OnCompositionTerminated，防误判外部终止——Weasel 同款坑规避）；session 构造拷贝文本快照 + RequestEditSession 保序 = 渲染终态正确。
+  - `tsf-register.cpp`：HKCU 免管理员注册三件（COM 类 InprocServer32 + ThreadingModel=Apartment；CategoryMgr 注册 TIP/键盘/SECUREMODE/COMLESS 四类别；Profile zh-CN「TypeLite」无图标）。GUID 实例化架构：`guids-instance.cpp` 唯一 initguid TU 实例化自定义 GUID，系统 GUID 走 uuid.lib——两者不可交叉（重复实例化链接冲突）。
+  - `keys.cpp`：VK→TLK 翻译 + **本地直通短路**（功能键/Ctrl-Alt 组合/大写字母省管道往返，裁决权仍在引擎——单一信号源不破坏）。
+  - `ipc-client.cpp`：**overlapped 超时保护**（读写各 300ms，故障断链该键直通——「不卡应用」铁律的落地）；server 按需拉起（DLL 同目录 CREATE_NO_WINDOW，每进程生命周期一次）。
+- **TLA_COMMIT_PASS 的 Windows 语义**：TSF 里 pfEaten=TRUE 后无法像 ibus 一样把已吃键转发回应用，改为「候选词 + 标点字符」一并插入（与 ibus「上屏+直通」行为等价）。
+- **tsf-register-check.cpp**：CI 无头注册冒烟（LoadLibrary→DllRegisterServer→HKCU 注册表断言→注销清理断言）；CTF profile 部分在无会话 runner 容忍失败（断言只驱动 COM 类注册表），真机验证留 T-030d。
+- **验证**：本地 llvm-mingw 交叉防线全过（编译零警告 + DLL 链接 + 导出表四件套 + CMake 全目标）→ **CI 6/6 全绿一次过**（1700 行新 Windows 代码零盲推轮次，交叉防线首战价值证明）；Linux 回归全绿。
+- **mingw 头缺失的 fallback 处理**（不影响 MSVC 全量路径）：TFCAT 三类别 GUID、TF_CLIENTID_NULL（值 0 零风险）、SELFREG_E_CLASS（值 TYPE_E_CLASSNOTREG 公开常量）——条件编译，MSVC 用 SDK 原生。
+- **注释坑再犯一次**：guids.h 注释里写 `IID_*/CLSID_TF_*`，`*/` 序列把块注释提前关闭（proto.h `/ *` 的反向形态）——**注释里永远别写 `*/` 子串**。
+- 有意未做（记档）：DisplayAttribute（组合串下划线标记）、LanguageBar、中英切换 compartment、UWP UIElement——分别留 T-030c/d 或 T-035 观察后定。
+
 ## 2026-12-07（下午）· 阶段 3 开工：Windows 架构拍板 + T-030a 落地（server + IPC + 探针）
 
 用户确认阶段 2 完成、可进下一阶段。按流程先通读小狼毫再出方案，四项拍板后开工：
