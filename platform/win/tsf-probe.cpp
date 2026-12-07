@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <string> /* std::wstring */
+
 #include "typelite/im.h"
 #include "proto.h"
 
