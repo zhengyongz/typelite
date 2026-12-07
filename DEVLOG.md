@@ -2,6 +2,17 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-07（晨）· 粤语字核查 + 授权合规收口 + tl-sendkey 完全体 + 电源设置
+
+用户日报三题，逐题收口：
+
+- **粤语字完整性（实测结论：完整）**：佢/乜/冇/嘅/哋/喺/咗/啲/嚟/搵/唔/谂/睇/咁/畀/乸/嘢/氹/掂/撳/嗰/攞/噉/嘞/嚿/嗌 全部在表，且编码与本机极点五笔八六、海峰八六**三表完全一致**（佢=wang、乜=nnv、冇=dmb、嘅=kvcq、哋=kfbn、唔=kgkg）；tl-sendkey 实测 wang␠/nnv␠/dmb␠/kvcq␠/kfbn␠/rlwl␠ 均正确上屏。用户记忆码 佢(WNN)、乜(ANN) 与三表全部不符（wnn=亿、ann=蕊，极点亦然）——大概率来自旧 QQ五笔变体或早年自造词；**待用户拍板是否补别名码（不建议：偏离标准且与本机极点不一致）**。与极点表的全量差集 49927 中：zz 便捷符号码 552（本引擎 z 是反查引导，设计边界外，同 D-012）、CJK 扩展 A 6580、PUA 造字区 42795（极点 DOS 造字遗产）——均非缺字。**可选项待拍板：粤语词组表（唔该/你哋/而家等，可按标准词组取码规则自表单字衍生，干净无授权争议）**。
+- **授权合规收口（用户问码表法律风险）**：现状=上游 KyleBing/rime-wubi86-jidian **MIT**（LICENSE 全文已核，五笔+拼音同仓库同许可）+ 项目自声明 MIT；风险评估：五笔单字编码系拆分规则的确定性产物（功能性事实），词组表+频度构成汇编作品、风险主要在"祖源授权链"（社区流传、上游已标 MIT，低风险非零）。已落实三动作：①仓库根补 `LICENSE`（此前缺失！项目自身声明 MIT 却没放文本）；②上游许可证全文随仓库分发 `dict/licenses/rime-wubi86-jidian-LICENSE.txt`（MIT 要求副本含版权与许可声明，公开仓库即分发）；③`dict/README.md` 两处陈旧信息更正（阶段 0 的"Apache-2.0 候选"→实测 MIT；"当前文件内为格式示例"→真实数据已导入）。**红线原则：不从 QQ/搜狗/极点等商业输入法安装包提取任何数据文件；补字/补词只做规则自衍生或宽松许可源，推导方法记录在案。**
+- **tl-sendkey 完全体**：commit-text / update-preedit-text / g-signal / 裸 D-Bus 订阅四通道全挂 + ibus≥1.5.29 post-process 机制（daemon 缓冲 process 期间信号，客户端 `set_post_process_key_event(TRUE)` + 每键后 `post_process_key_event()` 取回）+ 每键后跑真主循环 150ms。实测可捕获完整链路（preedit `[五笔] w` → COMMIT「你」）。
+- **D-006 复坑新形态（重要教训）**：交互 shell 里 `command -v cmake` 命中断链 pip 壳（`~/.local/bin/cmake`，运行时 ModuleNotFoundError）——回退逻辑"command -v 找到即用"不够，必须像 install-user.sh 那样先 `--version` 探活；本次因此连编三天旧二进制、信号调试全在跑旧代码，白烧一轮理论分析。此后任何构建前先 `ls -la` 核对二进制时间戳晚于源文件。
+- **工具环境 XDG 重定向实锤**：本工具 shell 的 `XDG_CONFIG/DATA/CACHE_HOME` 全被 TeleAgent 重定向（ibus 地址/组件路径须绝对路径直读；`gsettings get` 读到的是假库——须 `env XDG_CONFIG_HOME=~/.config XDG_DATA_HOME=~/.local/share ...` 前缀才读真实值；**写入走真实 dconf 服务不受影响**）。
+- **电源设置（用户需求，已生效并真实读回验证）**：`sleep-inactive-ac-type/battery-type='nothing'`（插电/电池均不自动挂起）+ `idle-delay=uint32 600`（无操作 10 分钟熄屏）。
+
 ## 2026-12-04（深夜）· T-020/T-020a 收口：真机三路径验收通过，TypeLite 转正式日用
 
 - **真机验收（用户确认）**：Super+空格切换正常，`wqvb␠`→你好、`nihao␠`→你好、`zni`→反查三路径全过——“成功了，完美”。阶段 2 最难一跳落地：TypeLite 首次在主力机作为真正的输入法工作。

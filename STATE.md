@@ -104,7 +104,8 @@ TypeLite：自用五笔 86 + 拼音混输入法 · Windows / macOS / Linux · �
 
 - 主力机 Ubuntu 24.04 · g++ 15.2.0 · /usr/bin/python3 = 3.14（pip user 脚本装在 3.12 下，故 ~/.local/bin/cmake 断链——按 D-006 直引内嵌二进制）
 - 阶段 0~1 无任何 apt 新依赖；阶段 2 已装 libibus-1.0-dev 1.5.34~rc2（apt，需 sudo）；自绘增强 T-025 时无额外系统依赖
-- **工具 shell 与用户桌面会话环境差异**：工具 shell 无 `IBUS_ADDRESS`、`XDG_CACHE_HOME` 重定向到 `~/.cache/TeleAgent`（验证 ibus 时需手动取 `~/.config/ibus/bus/*wayland-0` 活跃地址；write-cache 写的是 TeleAgent 缓存，勿误判用户会话）
+- **工具 shell 与用户桌面会话环境差异**：工具 shell 无 `IBUS_ADDRESS`、`XDG_CONFIG/DATA/CACHE_HOME` 三项全部被 TeleAgent 重定向（验证 ibus 时需手动取 `~/.config/ibus/bus/*wayland-0` 活跃地址；write-cache 写的是 TeleAgent 缓存，勿误判用户会话；**`gsettings get` 读到的是假库，读真实值须 `env XDG_CONFIG_HOME=~/.config XDG_DATA_HOME=~/.local/share ...` 前缀；写入走真实 dconf 服务不受影响**，2026-12-07 电源设置实测验证）
+- **D-006 复坑新形态**：交互 shell 里 `command -v cmake` 会命中断链 pip 壳（运行时才报 ModuleNotFoundError）——凡构建前必须 `--version` 探活 + `ls -la` 核对二进制时间戳晚于源文件（2026-12-07 曾因此连编三天旧二进制，信号调试全跑旧代码）
 - **Ubuntu 24.04 GNOME 勿用 `ibus restart`**（-drx 孤儿抢 DBus name → systemd 90s 崩溃循环）；改环境用 `systemctl --user set-environment` + `restart org.freedesktop.IBus.session.GNOME.service`（systemctl 在工具 shell 被权限策略禁，由用户终端执行）
 - GitHub：`git@github.com:zhengyongz/typelite.git` 已建仓推送（master 跟踪 origin，首推 `8746749` 即 CI 首绿）；无 gh CLI/token，CI 状态用匿名 API `api.github.com/repos/zhengyongz/typelite/actions/runs` 查询
 - 第三方审查走 workbuddy：请求放工作空间根目录、报告存 Obsidian Vault、.workbuddy/ 不入库
