@@ -31,6 +31,7 @@
 #include <msctf.h>
 
 #include "../proto.h"
+#include "candwin.h"
 #include "ipc-client.h"
 
 class TypeliteTSF : public ITfTextInputProcessor,
@@ -80,6 +81,7 @@ public:
     void updatePreeditText(ITfContext *ctx, const wchar_t *text, LONG len);
     void insertText(ITfContext *ctx, const wchar_t *text, LONG len);
     void abortComposition(ITfContext *ctx); /* 清码 + 清组合串 */
+    BOOL getCaretRect(ITfContext *ctx, RECT *out); /* 插入点屏幕矩形（T-030c） */
 
     /* 内部访问（EditSession 类用） */
     void setComposition(ITfComposition *comp);
@@ -92,8 +94,13 @@ public:
 
 private:
     void processKey(ITfContext *ctx, WPARAM vk, BOOL *pfEaten);
+    /* TL 域键（鼠标回路复用）：数字选词、翻页等 */
+    void sendEngineKey(ITfContext *ctx, uint32_t key, uint32_t mods,
+                       BOOL *eaten, TLProtoResponse *resp);
     void applyResult(ITfContext *ctx, const TLProtoResponse &resp,
                      uint32_t vk);
+    void updateCandidates(ITfContext *ctx, const TLResult &r); /* T-030c */
+    static void mouseKeyTrampoline(uint32_t key, void *user);
     BOOL initKeyEventSink();
     void uninitKeyEventSink();
     BOOL initThreadMgrEventSink();
@@ -108,6 +115,8 @@ private:
     ITfComposition *composition_;
 
     typelite::IpcClient ipc_;
+    typelite::CandWindow candwin_; /* T-030c 自绘候选窗 */
+    ITfContext *last_ctx_;    /* 最近按键 context（鼠标回路复用） */
     BOOL test_key_pending_; /* Test 已执行，等 OnKeyDown 消费 */
     BOOL last_eaten_;       /* pending 期间 OnKeyDown 回的 eaten */
     TLProtoResponse last_resp_;

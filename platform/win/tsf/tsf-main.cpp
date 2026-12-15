@@ -76,10 +76,16 @@ TypeliteTSF::TypeliteTSF()
       key_sink_cookie_(TF_INVALID_COOKIE), composition_(NULL),
       test_key_pending_(FALSE), last_eaten_(FALSE) {
     memset(&last_resp_, 0, sizeof(last_resp_));
+    candwin_.setKeySink(mouseKeyTrampoline, this);
     tl_tsf_object_count_add(1);
 }
 
 TypeliteTSF::~TypeliteTSF() {
+    candwin_.hide();
+    if (last_ctx_ != NULL) {
+        last_ctx_->Release();
+        last_ctx_ = NULL;
+    }
     if (composition_ != NULL) {
         composition_->Release();
         composition_ = NULL;
@@ -143,6 +149,11 @@ STDMETHODIMP TypeliteTSF::Activate(ITfThreadMgr *ptm, TfClientId tid) {
 }
 
 STDMETHODIMP TypeliteTSF::Deactivate() {
+    candwin_.hide();
+    if (last_ctx_ != NULL) {
+        last_ctx_->Release();
+        last_ctx_ = NULL;
+    }
     if (composition_ != NULL && thread_mgr_ != NULL) {
         /* 尽力清组合串（取当前焦点 context） */
         ITfDocumentMgr *doc = NULL;
@@ -179,7 +190,8 @@ STDMETHODIMP TypeliteTSF::OnSetFocus(ITfDocumentMgr *focus,
                                      ITfDocumentMgr *prev) {
     /* 焦点文档切换：切走清码（对齐 Linux focus_out 语义，防跨窗口串扰
      * —— T-020b 已知取舍：多上下文独立状态留待 ABI v3） */
-    if (composition_ != NULL && focus != prev) {
+    if ((composition_ != NULL || candwin_.visible()) && focus != prev) {
+        candwin_.hide();
         ITfContext *ctx = NULL;
         if (focus != NULL && SUCCEEDED(focus->GetTop(&ctx)) && ctx != NULL) {
             abortComposition(ctx);
@@ -198,17 +210,20 @@ STDMETHODIMP TypeliteTSF::OnPopContext(ITfContext *) { return S_OK; }
 /* ---------- ITfKeyEventSink ---------- */
 
 STDMETHODIMP TypeliteTSF::OnSetFocus(BOOL fForeground) {
-    /* 进程前后台切换：失焦清码 */
-    if (!fForeground && composition_ != NULL) {
-        ITfDocumentMgr *doc = NULL;
-        if (thread_mgr_ != NULL &&
-            SUCCEEDED(thread_mgr_->GetFocus(&doc)) && doc != NULL) {
-            ITfContext *ctx = NULL;
-            if (SUCCEEDED(doc->GetTop(&ctx)) && ctx != NULL) {
-                abortComposition(ctx);
-                ctx->Release();
+    /* 进程前后台切换：失焦隐藏候选窗 + 清码 */
+    if (!fForeground) {
+        candwin_.hide();
+        if (composition_ != NULL) {
+            ITfDocumentMgr *doc = NULL;
+            if (thread_mgr_ != NULL &&
+                SUCCEEDED(thread_mgr_->GetFocus(&doc)) && doc != NULL) {
+                ITfContext *ctx = NULL;
+                if (SUCCEEDED(doc->GetTop(&ctx)) && ctx != NULL) {
+                    abortComposition(ctx);
+                    ctx->Release();
+                }
+                doc->Release();
             }
-            doc->Release();
         }
     }
     return S_OK;
@@ -260,8 +275,9 @@ STDMETHODIMP TypeliteTSF::OnCompositionTerminated(TfEditCookie,
                                                   ITfComposition *comp) {
     /* 正常关闭路径（EndSession 先清指针再 EndComposition）到达时
      * isCurrentComposition 为假，直接忽略；真外部终止（应用清场）：
-     * 引擎同步清码 */
+     * 隐藏候选窗 + 引擎同步清码 */
     if (isCurrentComposition(comp)) {
+        candwin_.hide();
         finalizeComposition();
         resetEngine(NULL);
     }
@@ -269,6 +285,27 @@ STDMETHODIMP TypeliteTSF::OnCompositionTerminated(TfEditCookie,
 }
 
 /* ---------- 按键处理与渲染 ---------- */
+
+void TypeliteTSF::sendEngineKey(ITfContext *ctx, uint32_t key, uint32_t mods,
+                                BOOL *eaten, TLProtoResponse *resp) {
+    *eaten = FALSE;
+    if (ctx == NULL)
+        return;
+    /* 记住最近 context：候选窗鼠标回路（无 ctx 可拿）复用 */
+    if (ctx != last_ctx_) {
+        if (last_ctx_ != NULL)
+            last_ctx_->Release();
+        last_ctx_ = ctx;
+        last_ctx_->AddRef();
+    }
+
+    memset(resp, 0, sizeof(*resp));
+    if (!ipc_.request_key(key, mods, resp)) {
+        /* 管道故障：直通（不卡应用铁律；引擎状态按未收到处理） */
+        return;
+    }
+    *eaten = resp->eaten ? TRUE : FALSE;
+}
 
 void TypeliteTSF::processKey(ITfContext *ctx, WPARAM vk, BOOL *pfEaten) {
     *pfEaten = FALSE;
@@ -280,18 +317,43 @@ void TypeliteTSF::processKey(ITfContext *ctx, WPARAM vk, BOOL *pfEaten) {
         return; /* 功能键/快捷键/大写：本地直通，省管道往返 */
 
     TLProtoResponse resp;
-    memset(&resp, 0, sizeof(resp));
-    if (!ipc_.request_key(t.key, t.mods, &resp)) {
-        /* 管道故障：直通（不卡应用铁律；引擎状态按未收到处理） */
-        return;
-    }
+    BOOL eaten = FALSE;
+    sendEngineKey(ctx, t.key, t.mods, &eaten, &resp);
 
     last_resp_ = resp;
-    last_eaten_ = resp.eaten ? TRUE : FALSE;
-    *pfEaten = last_eaten_;
+    last_eaten_ = eaten;
+    *pfEaten = eaten;
 
-    if (last_eaten_)
+    if (eaten)
         applyResult(ctx, resp, t.key);
+}
+
+/* 候选窗鼠标事件回路：数字选词/翻页 → 引擎键（同一渲染路径） */
+void TypeliteTSF::mouseKeyTrampoline(uint32_t key, void *user) {
+    TypeliteTSF *self = (TypeliteTSF *)user;
+    if (self->last_ctx_ == NULL)
+        return;
+    TLProtoResponse resp;
+    BOOL eaten = FALSE;
+    self->sendEngineKey(self->last_ctx_, key, 0, &eaten, &resp);
+    if (eaten)
+        self->applyResult(self->last_ctx_, resp, 0);
+}
+
+/* T-030c：候选刷新（位置随插入点，防溢出翻转由 CandWindow 负责） */
+void TypeliteTSF::updateCandidates(ITfContext *ctx, const TLResult &r) {
+    if (r.candidate_count <= 0) {
+        candwin_.hide();
+        return;
+    }
+    RECT anchor;
+    if (getCaretRect(ctx, &anchor)) {
+        candwin_.update(r, anchor);
+    } else {
+        /* 取不到光标（个别宿主）：屏幕左下角兜底，宁显示不消失 */
+        RECT fallback = {0, 0, 0, 0};
+        candwin_.update(r, fallback);
+    }
 }
 
 void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
@@ -311,6 +373,7 @@ void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
             if (isComposing())
                 endComposition(ctx, TRUE);
         }
+        updateCandidates(ctx, r); /* T-030c：候选随编码态刷新 */
         break;
 
     case TLA_COMMIT: {
@@ -327,6 +390,7 @@ void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
         } else if (isComposing()) {
             endComposition(ctx, TRUE);
         }
+        updateCandidates(ctx, r); /* 连续上屏后编码继续 → 候选仍在 */
         break;
     }
 
@@ -336,6 +400,7 @@ void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
             insertText(ctx, text.c_str(), (LONG)text.size());
         if (isComposing())
             endComposition(ctx, TRUE);
+        candwin_.hide(); /* 完成一次输入：无后续编码 */
         break;
     }
 
@@ -349,6 +414,7 @@ void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
             insertText(ctx, text.c_str(), (LONG)text.size());
         if (isComposing())
             endComposition(ctx, TRUE);
+        candwin_.hide();
         break;
     }
 

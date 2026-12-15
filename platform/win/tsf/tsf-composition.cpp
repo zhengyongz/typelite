@@ -220,6 +220,53 @@ private:
     BOOL clear_;
 };
 
+/* ---------- Anchor：取插入点屏幕矩形（候选窗定位，T-030c） ---------- */
+
+class AnchorSession : public SessionBase {
+public:
+    AnchorSession(TypeliteTSF *tsf, ITfContext *ctx, RECT *out)
+        : SessionBase(tsf, ctx), out_(out) {}
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) {
+        ITfContextView *view = NULL;
+        if (FAILED(ctx_->GetActiveView(&view)))
+            return E_FAIL;
+        TF_SELECTION sel;
+        ULONG n = 0;
+        RECT rc;
+        BOOL clipped = FALSE;
+        HRESULT hr = E_FAIL;
+        if (SUCCEEDED(ctx_->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel,
+                                         &n)) &&
+            n == 1) {
+            hr = view->GetTextExt(ec, sel.range, &rc, &clipped);
+            sel.range->Release();
+            if (SUCCEEDED(hr) && (rc.left != 0 || rc.top != 0)) {
+                /* GetTextExt 返回客户坐标 → 转屏幕（候选窗是顶级窗） */
+                HWND host = NULL;
+                if (SUCCEEDED(view->GetWnd(&host)) && host != NULL) {
+                    POINT pt = {rc.left, rc.top};
+                    POINT pt2 = {rc.right, rc.bottom};
+                    MapWindowPoints(host, NULL, &pt, 1);
+                    MapWindowPoints(host, NULL, &pt2, 1);
+                    rc.left = pt.x;
+                    rc.top = pt.y;
+                    rc.right = pt2.x;
+                    rc.bottom = pt2.y;
+                }
+                *out_ = rc;
+            } else {
+                hr = E_FAIL;
+            }
+        }
+        view->Release();
+        return SUCCEEDED(hr) ? S_OK : E_FAIL;
+    }
+
+private:
+    RECT *out_;
+};
+
 } /* namespace */
 
 /* ================= TypeliteTSF 组合串门面（头文件声明） ================ */
@@ -242,6 +289,18 @@ void TypeliteTSF::endComposition(ITfContext *ctx, BOOL clear) {
     ctx->RequestEditSession(client_id_, s,
                             TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     s->Release();
+}
+
+BOOL TypeliteTSF::getCaretRect(ITfContext *ctx, RECT *out) {
+    if (ctx == NULL || out == NULL)
+        return FALSE;
+    memset(out, 0, sizeof(*out));
+    AnchorSession *s = new AnchorSession(this, ctx, out);
+    HRESULT hr;
+    ctx->RequestEditSession(client_id_, s, TF_ES_ASYNCDONTCARE | TF_ES_READ,
+                            &hr);
+    s->Release();
+    return SUCCEEDED(hr);
 }
 
 void TypeliteTSF::updatePreeditText(ITfContext *ctx, const wchar_t *text,
@@ -272,6 +331,7 @@ void TypeliteTSF::insertText(ITfContext *ctx, const wchar_t *text,
 void TypeliteTSF::abortComposition(ITfContext *ctx) {
     if (ctx == NULL)
         return;
+    candwin_.hide(); /* T-030c：清场同步收候选窗 */
     resetEngine(ctx);
     if (composition_ != NULL)
         endComposition(ctx, TRUE);

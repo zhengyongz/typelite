@@ -39,9 +39,10 @@ add_library(typelite-tsf SHARED
     tsf/tsf-register.cpp
     tsf/ipc-client.cpp
     tsf/keys.cpp
+    tsf/candwin.cpp
     tsf/exports.def)
 target_include_directories(typelite-tsf PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
-target_link_libraries(typelite-tsf PRIVATE ole32 advapi32 uuid user32)
+target_link_libraries(typelite-tsf PRIVATE ole32 advapi32 uuid user32 gdi32)
 target_compile_options(typelite-tsf PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 # 产物名跨工具链统一为 typelite-tsf.dll（mingw 默认加 lib 前缀）
 set_target_properties(typelite-tsf PROPERTIES PREFIX "")
