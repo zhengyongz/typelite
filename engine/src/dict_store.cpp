@@ -20,9 +20,13 @@ void DictStore::load(const std::string &data_dir)
 
     load_table(data_dir + "/wubi86.chars.tsv", wubi_);
     {
-        /* 词组并入同一索引：同 code 合并排序由 normalize 统一处理 */
+        /* 词组并入同一索引：同 code 合并排序由 normalize 统一处理。
+         * 粤语词组表（T-045）同为 code<tab>text<tab>weight 格式，
+         * 与基础词组同源合入（编码按取码四档规则自单字全码衍生，
+         * 生成器 tools/make_cantonese.py）。 */
         std::map<std::string, std::vector<Entry>> words;
         load_table(data_dir + "/wubi86.words.tsv", words);
+        load_table(data_dir + "/cantonese.words.tsv", words);
         for (auto &kv : words) {
             auto &dst = wubi_[kv.first];
             dst.insert(dst.end(), kv.second.begin(), kv.second.end());

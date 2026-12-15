@@ -181,6 +181,26 @@ int run_mixer_tests(void)
     CHECK(r.candidate_count >= 0);
     tl_key(svc, TLK_ESCAPE, 0, &r);
 
+    /* 粤语词组表（T-045，2026-12-15）：按取码四档规则自表内单字衍生；
+     * 唔好 = 唔(kgkg)前2 + 好(vbg)前2 = kgvb（好为两根三码全码字——
+     * 顺带回归 2026-12-15 取码修正）；而家/双层巴士同为衍生码 */
+    memset(&r, 0xAB, sizeof(r));
+    type(svc, "kgvb", &r);
+    const TLCandidate *mhou = find_candidate(r, "唔好");
+    CHECK(mhou != nullptr);
+    CHECK(mhou->source == TLC_SRC_WUBI);
+    tl_key(svc, TLK_ESCAPE, 0, &r);
+
+    memset(&r, 0xAB, sizeof(r));
+    type(svc, "dmpe", &r);
+    CHECK(find_candidate(r, "而家") != nullptr);
+    tl_key(svc, TLK_ESCAPE, 0, &r);
+
+    memset(&r, 0xAB, sizeof(r));
+    type(svc, "cncf", &r);
+    CHECK(find_candidate(r, "双层巴士") != nullptr);
+    tl_key(svc, TLK_ESCAPE, 0, &r);
+
     tl_close(svc);
     return g_fail;
 }

@@ -46,7 +46,11 @@ bool split_cjk_chars(const char *text, std::vector<std::string> &out)
     return !out.empty();
 }
 
-/* 五笔词组取码（dict/README.md 四档规则），基于单字全码派生 */
+/* 五笔词组取码（dict/README.md 四档规则），基于单字全码派生。
+ * 全码 = 表内最长码（含末笔识别码位：两根字 3 位如 好=vbg、
+ * 三根以上 4 位）——2026-12-15 修正：原 size!=4 断言把两根简码字
+ * （好/家/妈/冇/乜…）全拒了，自造词「我们」「唔好」等无法创建；
+ * 词组取码取的是全码前 1~2 位，与全码本身位数无关。 */
 bool derive_wubi_code(const tl::DictStore &d, const std::vector<std::string> &chars,
                       std::string &code)
 {
@@ -55,8 +59,8 @@ bool derive_wubi_code(const tl::DictStore &d, const std::vector<std::string> &ch
         return false;
     std::vector<std::string> full(n);
     for (size_t i = 0; i < n; ++i) {
-        if (!d.char_full_code(chars[i], full[i]) || full[i].size() != 4)
-            return false; /* 该字无 4 位全码：不硬造 */
+        if (!d.char_full_code(chars[i], full[i]) || full[i].size() < 2)
+            return false; /* 该字无全码（或仅 1 位：数据不全）：不硬造 */
     }
     if (n == 2)
         code = full[0].substr(0, 2) + full[1].substr(0, 2);

@@ -87,6 +87,11 @@ int run_user_tests(void)
     CHECK(xm->match == TLC_MATCH_EXACT);
     tl_key(svc, TLK_ESCAPE, 0, &r);
 
+    /* 2b) 自造词回归（2026-12-15 取码修正）：含两根三码全码字
+     *    （好=vbg）的词在修正前被 size!=4 断言拒绝——「好嘢」必须可造 */
+    CHECK(tl_user_add(svc, "好嘢") == true);
+    CHECK(tl_user_delete(svc, "好嘢") == true);
+
     /* 3) 屏蔽：您好不再出现于任何候选 */
     CHECK(tl_user_block(svc, "您好") == true);
     type(svc, "wqvb", &r);

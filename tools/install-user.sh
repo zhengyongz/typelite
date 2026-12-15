@@ -53,7 +53,7 @@ IBUS_COMPONENT_PATH=$HOME/.local/share/ibus/component:/usr/share/ibus/component
 EOF
 
 install -d "$HOME/.local/share/typelite/dict"
-for f in wubi86.chars.tsv wubi86.words.tsv pinyin.dict.tsv syllables.txt; do
+for f in wubi86.chars.tsv wubi86.words.tsv cantonese.words.tsv pinyin.dict.tsv syllables.txt; do
     install -m644 "dict/$f" "$HOME/.local/share/typelite/dict/$f"
 done
 
