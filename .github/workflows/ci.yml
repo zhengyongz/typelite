@@ -51,6 +51,23 @@ jobs:
       - name: Smoke
         run: ctest --test-dir build --build-config Release --output-on-failure
 
+      # T-030d：Windows 产物打包上传（登录仓库即可从 run 页下载装真机）
+      - name: Package dist (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake --install build --config Release --prefix dist
+          Compress-Archive -Path dist/* -DestinationPath typelite-win-dist.zip
+          Get-ChildItem dist -Recurse | Select-Object FullName
+
+      - name: Upload dist artifact (windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: typelite-win-dist
+          path: typelite-win-dist.zip
+          retention-days: 90
+
   strict:
     name: strict warnings (ubuntu)
     runs-on: ubuntu-latest

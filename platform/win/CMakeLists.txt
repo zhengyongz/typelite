@@ -4,9 +4,14 @@
 #   tsf-probe      —— IPC 探针（T-030a；ctest 断言冒烟，自动拉起/关停
 #                     server，即 server + IPC + 引擎端到端无头验证）
 #   typelite-tsf   —— TSF 文本服务 DLL（T-030b/c 后续加入）
+#   install/uninstall.bat + README-win.md —— 用户级安装包（T-030d）
 #
 # 零第三方依赖：仅 Windows SDK。CI windows-latest 的 build job 会自动
 # 构建并经 ctest 跑 tsf_probe 冒烟。
+
+# MSVC 静态链接 CRT：产物零运行库依赖（Win10 老机免装 VC redist；
+# llvm-mingw 默认已静态，此变量对 MSVC 生效）
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(typelite-server server.cpp)
 target_link_libraries(typelite-server PRIVATE typelite shell32 ole32)
@@ -53,3 +58,13 @@ add_executable(tl-tsf-register-check tsf-register-check.cpp)
 target_compile_options(tl-tsf-register-check PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 add_test(NAME tsf_register_check COMMAND tl-tsf-register-check)
 set_tests_properties(tsf_register_check PROPERTIES TIMEOUT 60)
+
+# ================= T-030d：分发布局（cmake --install → zip） =================
+# 产物即用户级安装包：根目录 exe/dll/bat/README + dict/。
+install(TARGETS typelite-server tsf-probe tl-tsf-register-check typelite-tsf
+        RUNTIME DESTINATION .
+        LIBRARY DESTINATION .
+        ARCHIVE DESTINATION .)
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/dict/ DESTINATION dict
+        FILES_MATCHING PATTERN "*.tsv" PATTERN "*.txt")
+install(FILES install.bat uninstall.bat README-win.md DESTINATION .)

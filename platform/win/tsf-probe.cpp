@@ -274,23 +274,47 @@ static int run_interactive(void) {
     return 0;
 }
 
+/* ================= shutdown（卸载场景优雅停 server，T-030d） ================ */
+
+static int run_shutdown(void) {
+    /* 只关停已存在的 server：不拉起（连接失败即无实例在跑） */
+    if (!connect_pipe()) {
+        printf("no running typelite-server found\n");
+        return 0; /* 幂等：卸载脚本容忍无实例 */
+    }
+    TLProtoResponse r;
+    if (!send_req(TL_CMD_SHUTDOWN, 0, 0, &r) || r.status != TL_ST_BYE) {
+        fprintf(stderr, "tsf-probe: shutdown request failed\n");
+        return 1;
+    }
+    printf("typelite-server stopped (user dict persisted)\n");
+    return 0;
+}
+
 /* ================= 入口 ================= */
 
 int main(int argc, char **argv) {
-    bool interactive = false, ping = false;
+    bool interactive = false, ping = false, shutdown = false;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "-i") == 0) {
             interactive = true;
         } else if (strcmp(argv[i], "--ping") == 0) {
             ping = true;
+        } else if (strcmp(argv[i], "--shutdown") == 0) {
+            shutdown = true;
         } else {
-            fprintf(stderr, "usage: tsf-probe [-i | --ping]\n");
+            fprintf(stderr, "usage: tsf-probe [-i | --ping | --shutdown]\n");
             return 2;
         }
     }
 
     SetConsoleOutputCP(CP_UTF8); /* UTF-8 候选直印（重定向场景无影响） */
+
+    /* --shutdown：只连接已有 server（绝不拉起新实例） */
+    if (shutdown) {
+        return run_shutdown();
+    }
 
     if (!ensure_connected()) {
         fprintf(stderr,
