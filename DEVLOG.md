@@ -2,6 +2,18 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-15（深夜）· T-030d 落地：Windows 用户级安装/卸载 + 登录自启 + CI 产物打包
+
+用户真机反馈：T-045 粤语体验良好（单字/词组/常用成语均可一次输入——四字词四档取码天然覆盖）；确认进入 T-030d。
+
+- **install.bat**：xcopy 至 `%LOCALAPPDATA%\Programs\TypeLite` → `regsvr32 /s`（写 HKCU，免管理员）→ `HKCU\...\Run` 登录自启 → 立即拉起 server。**bat 必须 CRLF**（LF 下 goto/label 解析异常）——文件已转 CRLF 并入 `.gitattributes`（`*.bat text eol=crlf`，防任何平台 checkout 污染）；bat 文本全英文（cmd 默认 GBK，UTF-8 中文 echo 会乱码）。
+- **uninstall.bat**：`tsf-probe --shutdown` 优雅停 server（**用户词典持久化必须走 SHUTDOWN，taskkill 会丢学习数据**）→ 反注册 → 删 Run 键 → 删文件；`%APPDATA%\TypeLite` 用户数据保留；DLL 被宿主占用时提示重启后再清。
+- **tsf-probe --shutdown 模式**：只连已有实例、连接失败即报 no server（绝不拉起），幂等。
+- **MSVC 静态 CRT**（CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded）：产物零 VC redist 依赖（Win10 老机免装运行库；llvm-mingw 本就默认静态）。
+- **CI 产物链**：windows job `cmake --install`（布局：exe×3 + dll + bat×2 + README-win.md + dict/ 含 licenses 履行随包分发义务）→ Compress-Archive → upload-artifact（90 天）。真机安装路径：GitHub 登录 → Actions run 页下载 `typelite-win-dist.zip` → 解压双击 install.bat。
+- 排障备忘：llvm-mingw 下 `engine/src/dict_store.cpp` 的 `std::strtol` 原型报错依旧（工具链 libc++ 头已知缺陷，T-030a 首遇）——交叉验证 server.cpp 单文件编译即可，引擎本体验证以 CI MSVC 为准；server.cpp 本身零改动零警告。
+- 待真机验收（用户 Win10 1366×768）：install → 重登 → Win+空格切出 → 三路径 + 候选窗视觉/鼠标交互 + 微信/浏览器冒烟（含 T-030c 自绘窗首次真机亮相）。
+
 ## 2026-12-15（晚）· T-030c 落地：自绘候选窗（CI 全绿一次过）
 
 - **tsf/candwin.h/cpp（约 380 行）**：WS_POPUP + `TOPMOST|TOOLWINDOW|NOACTIVATE`（永不抢焦点）；GDI 双缓冲横排布局（序号+词文+注释，高亮格浅绿描边，微软雅黑 UI）；AnchorSession（EditSession+GetTextExt→屏幕坐标）锚插入点下方，工作区右/下缘防溢出自动翻转；鼠标回路（点词格=数字键选词、滚轮=翻页）经 setKeySink 跳板与键盘共用 sendEngineKey→applyResult 同一渲染路径；清场全路径收窗（COMMIT/CLEAR、abort、失焦、切文档、Deactivate、组合串外部终止）。
