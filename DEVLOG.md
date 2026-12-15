@@ -2,6 +2,13 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-15（晚）· T-030c 落地：自绘候选窗（CI 全绿一次过）
+
+- **tsf/candwin.h/cpp（约 380 行）**：WS_POPUP + `TOPMOST|TOOLWINDOW|NOACTIVATE`（永不抢焦点）；GDI 双缓冲横排布局（序号+词文+注释，高亮格浅绿描边，微软雅黑 UI）；AnchorSession（EditSession+GetTextExt→屏幕坐标）锚插入点下方，工作区右/下缘防溢出自动翻转；鼠标回路（点词格=数字键选词、滚轮=翻页）经 setKeySink 跳板与键盘共用 sendEngineKey→applyResult 同一渲染路径；清场全路径收窗（COMMIT/CLEAR、abort、失焦、切文档、Deactivate、组合串外部终止）。
+- **主类集成**：processKey 拆出 sendEngineKey（键盘/鼠标复用，TL 域键直发引擎）；last_ctx_ 持有最近 context（AddRef）供无 ctx 的鼠标回路；applyResult 四分支挂 updateCandidates。
+- **踩坑**：①TLResult 是匿名结构 typedef，不能 `struct TLResult` 前向声明（candwin.h 直接 include im.h，平台层允许依赖引擎 ABI 头）；②一次 multiedit 误带占位 edit 把 candwin.cpp 整文件替换成一行占位文本（教训：**multiedit 列表里不留占位/重复项，提交前 wc -l 抽查**）；③OnSetFocus 嵌套改造少闭括号（clang 一眼抓出）。
+- **验证**：llvm-mingw 交叉防线全绿（零警告+链接+CMake 工程 DLL 134KB）；Linux 回归无涉（WIN32 only，仍跑常规冒烟绿）；CI 6/6 全绿一次过。真机视觉/交互（雅黑字体、1366×768 溢出翻转、微信/浏览器跟随）并入 T-030d 验收。
+
 ## 2026-12-15 · 阶段 2 正式收口 + T-045 粤语词组表（含一处引擎取码 bug 修正）
 
 - **阶段 2 收口（用户拍板）**：日用观察期原定至 12-11，用户反馈"经过这几天的使用，没有发现很明显的问题"——验收标准（一周无致命伤）达成。收口定案：T-020b（跨应用丢码，ABI v3）挂起待复发再立项；T-070（词典二进制缓存，冷启 0.45s 无感知）挂起待复发。同批拍板：T-030c 开工、T-045 粤语词组表。
