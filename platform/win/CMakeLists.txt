@@ -9,9 +9,6 @@
 # 零第三方依赖：仅 Windows SDK。CI windows-latest 的 build job 会自动
 # 构建并经 ctest 跑 tsf_probe 冒烟。
 
-# MSVC 静态链接 CRT：产物零运行库依赖（Win10 老机免装 VC redist；
-# llvm-mingw 默认已静态，此变量对 MSVC 生效）
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(typelite-server server.cpp)
 target_link_libraries(typelite-server PRIVATE typelite shell32 ole32)

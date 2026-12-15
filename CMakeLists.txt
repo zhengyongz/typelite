@@ -7,6 +7,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if (MSVC)
     add_compile_options(/W4)
+    # 全工程静态 CRT：Windows 产物零 VC redist 依赖（引擎与平台层必须
+    # 一致，局部设置会造成 MT/MD 混链 LNK2038——2026-12-15 CI 实证）
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 else()
     add_compile_options(-Wall -Wextra)
 endif()
