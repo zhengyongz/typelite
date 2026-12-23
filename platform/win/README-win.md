@@ -33,9 +33,14 @@
 
 ## 排障
 
-- `tsf-probe.exe --ping`：检查 server 是否存活
-- `tsf-probe.exe -i`：交互式喂码，复现问题时用
-- `tl-tsf-register-check.exe`：注册链自检（注册→断言→注销）
+安装脚本已改用可见注册（`tl-tsf-register-check.exe --install`，HRESULT 与注册表断言全打印），
+不再走静默的 `regsvr32`。安装失败或 Win+空格没有 TypeLite 时：
+
+1. **`tl-tsf-register-check.exe --status`**——只读诊断报告（COM 类键 / CTF 输入法键 /
+   自启键 / server 进程），排障第一步，不改动任何东西；把完整输出发回即可定位
+2. `tsf-probe.exe --ping`：检查 server 是否存活
+3. `tsf-probe.exe -i`：交互式喂码，复现问题时用
+4. `tl-tsf-register-check.exe --install`：重新注册（重装注册表项，无损）；`--uninstall` 注销
 
 ---
 *TypeLite · v0.0.x alpha · MIT · github.com/zhengyongz/typelite*

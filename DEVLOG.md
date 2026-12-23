@@ -2,7 +2,19 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
-## 2026-12-15（深夜）· T-030d 落地：Windows 用户级安装/卸载 + 登录自启 + CI 产物打包
+## 2026-12-16 · T-030d 真机验收失败排障：安装注册链改走可见工具
+
+用户真机（Win10 1366×768）验收反馈：install.bat 安装完成并重启后，Win+空格输入法列表无 TypeLite——注册链静默失败的实证。
+
+- **根因推理**：install.bat 走 `regsvr32 /s`（静默吞错），而其调用 DllRegisterServer 的上下文 **COM apartment 不保证就绪**——注册流程里 CategoryMgr/ProfileMgr 走 CoCreateInstance，未初始化则全挂，DllRegisterServer 返回 SELFREG_E_CLASS 被 /s 吞掉 → 注册表空 → 输入法列表自然没有。CI 冒烟能过是因为 tsf_register_check 工具自己做了 CoInitializeEx（掩盖了真机 regsvr32 上下文差异）。
+- **修复三件**：
+  - `tsf/tsf-register.cpp`：tl_tsf_register_server / unregister_server 加 **com_ensure_init** 防御（CoInitializeEx 幂等：同 apartment 返回 S_FALSE 照常继续；RPC_E_CHANGED_MODE 沿用调用方已初始化的模式）。
+  - `tsf-register-check.cpp` 扩四模式：`--install`（真机安装注册：HRESULT 与注册表断言全打印，非零退出码=装不上）、`--uninstall`（注销+清理断言）、`--status`（只读诊断：COM 类键 / InprocServer32 / ThreadingModel / **CTF TIP profile 键**（输入法列表出现的关键）/ Run 自启键 / server 进程——排障第一步，不动任何东西）。断言拆两层：`--install` 只断注册硬指标（Run 自启键与引擎进程由安装脚本在注册之后才写入/启动，混在一起断言必误报）。
+  - install.bat / uninstall.bat 弃 regsvr32 改走 `--install` / `--uninstall`（uninstall 对旧版安装目录回退 regsvr32 兼容）；install 的 xcopy 全部带错误检查，失败分支提示跑 `--status` 回传输出。README-win.md 排障节同步重写。
+- **验证环境备注**：llvm-mingw 交叉工具链已被 .temp 清理，GitHub release 资产链路（objects.githubusercontent.com）当日不通、重下两次卡死（git/api 主链路正常）——本地交叉防线此轮缺位；两处 cpp 均为既有 API 模式的小改动，编译风险由 CI MSVC job 兜底（含 tsf_register_check 无参模式实跑）。
+- 待办：CI 出新 artifact → 用户重新下载安装验收；若仍不出现，`tl-tsf-register-check.exe --status` 输出回传定位（下一嫌疑：CTF 服务缓存 / SortOrder——注册表正确但列表不显示的场景）。
+
+
 
 用户真机反馈：T-045 粤语体验良好（单字/词组/常用成语均可一次输入——四字词四档取码天然覆盖）；确认进入 T-030d。
 

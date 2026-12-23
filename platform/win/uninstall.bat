@@ -26,7 +26,15 @@ if exist "%DEST%\tsf-probe.exe" (
 )
 
 rem --- Unregister TSF service (HKCU) ---
-regsvr32 /u /s "%DEST%\typelite-tsf.dll"
+rem    Prefer the visible tool (HRESULTs + cleanup assertion);
+rem    fall back to regsvr32 for directories installed by an
+rem    older build whose tool only knew the no-arg test mode.
+if exist "%DEST%\tl-tsf-register-check.exe" (
+    "%DEST%\tl-tsf-register-check.exe" --uninstall
+    if errorlevel 1 regsvr32 /u /s "%DEST%\typelite-tsf.dll"
+) else (
+    regsvr32 /u /s "%DEST%\typelite-tsf.dll"
+)
 
 rem --- Remove logon autostart ---
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v TypeLite /f >nul 2>nul

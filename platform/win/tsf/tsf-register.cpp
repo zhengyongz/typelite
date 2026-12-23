@@ -167,23 +167,42 @@ static void unregister_profile(void) {
 
 /* ---------- 导出入口（DllRegisterServer / DllUnregisterServer） ---------- */
 
+/* COM 防御初始化：regsvr32 / DllUnregisterServer 调用方上下文不保证
+ * COM apartment 就绪，而本流程的 CategoryMgr/ProfileMgr 走
+ * CoCreateInstance——未初始化时全部失败且 /s 静默吞错（真机
+ * 2026-12-16 实证：安装后 Win+空格无 TypeLite）。CoInitializeEx
+ * 幂等：已初始化的同 apartment 返回 S_FALSE，不破坏调用方。 */
+static HRESULT com_ensure_init(BOOL *should_uninit) {
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    *should_uninit = SUCCEEDED(hr);
+    return (hr == RPC_E_CHANGED_MODE) ? hr : S_OK; /* 不同模式已初始化：继续用 */
+}
+
 HRESULT tl_tsf_register_server(void) {
+    BOOL uninit = FALSE;
+    com_ensure_init(&uninit);
+
     /* COM 类直写注册表；TSF 侧经系统服务（均 HKCU，免管理员） */
-    if (!register_com_class())
+    if (!register_com_class()) {
+        if (uninit) CoUninitialize();
         return SELFREG_E_CLASS;
+    }
 
     HRESULT hr = register_categories();
-    if (FAILED(hr))
-        return SELFREG_E_CLASS;
-    hr = register_profile();
-    if (FAILED(hr))
-        return SELFREG_E_CLASS;
-    return S_OK;
+    if (SUCCEEDED(hr))
+        hr = register_profile();
+    if (uninit)
+        CoUninitialize();
+    return SUCCEEDED(hr) ? S_OK : SELFREG_E_CLASS;
 }
 
 HRESULT tl_tsf_unregister_server(void) {
+    BOOL uninit = FALSE;
+    com_ensure_init(&uninit);
     unregister_profile();
     unregister_categories();
     unregister_com_class();
+    if (uninit)
+        CoUninitialize();
     return S_OK; /* 注销尽力而为：残留键由下次注册覆盖 */
 }
