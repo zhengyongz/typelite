@@ -5,20 +5,28 @@
  * 模式：
  *   （无参）     CI 冒烟：注册 → HKCU 断言 → 注销 → 清理断言（无会话
  *               runner 上 profile 部分失败可容忍，故只断言 COM 类）
- *   --install   安装注册（真机用）：注册 → 全量断言（含 CTF profile 键）
- *               → 状态报告；退出码非零 = 装不上，输出即排障依据
+ *   --install   安装注册（真机用，需提权）：msctf 探测 → 注册 → 全量断言
+ *               （含 CTF TIP 键 HKLM/HKCU 双位置）→ 状态报告；退出码
+ *               非零 = 装不上，输出即排障依据
  *   --uninstall 卸载注册：DllUnregisterServer → 清理报告
- *   --status    只读诊断：COM 类键 / CTF TIP 键 / Run 自启键 / server
- *               进程——真机排障第一步，不动任何东西
+ *   --status    只读诊断：COM 类键 / CTF TIP 键双位置 / msctf 可创建性 /
+ *               Run 自启键 / server 进程——真机排障第一步，不动任何东西
  *
- * 背景（2026-12-16 真机实证）：regsvr32 /s 静默吞错 + 其调用上下文
- * COM apartment 不保证就绪，注册失败完全不可见——故安装链改走本工具
- * --install（HRESULT 与注册表全打印）。
+ * 背景（2026-12-16 真机两次实证）：
+ *   1) regsvr32 /s 静默吞错 + 其调用上下文 COM apartment 不保证就绪，
+ *      注册失败完全不可见——故安装链改走本工具 --install。
+ *   2) 仅免管理员写 HKCU 不够：ITfCategoryMgr::RegisterCategory /
+ *      ITfInputProcessorProfileMgr::RegisterProfile 的落点是
+ *      HKLM\SOFTWARE\Microsoft\CTF\TIP（系统级），普通用户上下文
+ *      E_ACCESSDENIED——安装须一次性 UAC 提权（install.bat 自提权）。
+ *      本工具故将 DllRegisterServer 的真实 HRESULT 全打印，
+ *      CTF TIP 键 HKLM/HKCU 双位置都断。
  *
  * CLSID 字符串与 tsf/guids.h 人工同步（guids.h 改 GUID 会在断言时提醒）。
  */
 #include <windows.h>
 
+#include <msctf.h>
 #include <objbase.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,11 +48,10 @@ static void check(bool ok, const char *what) {
 static void info(const char *what) { printf("[INFO] %s\n", what); }
 
 /* 读 REG_SZ 值；成功且 out 有值返回 true */
-static bool read_reg_sz(const wchar_t *subkey, const wchar_t *value,
+static bool read_reg_sz(HKEY root, const wchar_t *subkey, const wchar_t *value,
                         wchar_t *out, DWORD out_cch) {
     HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_QUERY_VALUE, &key) !=
-        ERROR_SUCCESS)
+    if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
         return false;
     DWORD type = 0;
     DWORD bytes = out_cch * sizeof(wchar_t);
@@ -55,10 +62,9 @@ static bool read_reg_sz(const wchar_t *subkey, const wchar_t *value,
     return !!ok;
 }
 
-static bool key_exists(const wchar_t *subkey) {
+static bool key_exists(HKEY root, const wchar_t *subkey) {
     HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_QUERY_VALUE, &key) !=
-        ERROR_SUCCESS)
+    if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
         return false;
     RegCloseKey(key);
     return true;
@@ -100,26 +106,59 @@ static void report_registration(void) {
     _snwprintf_s(tip_key, 160, _TRUNCATE, L"Software\\Microsoft\\CTF\\TIP\\%s",
                  kClsidStr);
 
-    check(key_exists(clsid_key), "HKCU COM class key exists");
+    /* COM 类：HKCU\\Software\\Classes 是官方支持的 per-user COM 位置 */
+    check(key_exists(HKEY_CURRENT_USER, clsid_key),
+          "HKCU COM class key exists");
     wchar_t got[MAX_PATH];
-    if (read_reg_sz(inproc_key, NULL, got, MAX_PATH))
+    if (read_reg_sz(HKEY_CURRENT_USER, inproc_key, NULL, got, MAX_PATH))
         printf("[INFO] InprocServer32 = %ls\n", got);
     else
         check(false, "InprocServer32 readable");
-    if (read_reg_sz(inproc_key, L"ThreadingModel", got, MAX_PATH))
+    if (read_reg_sz(HKEY_CURRENT_USER, inproc_key, L"ThreadingModel", got,
+                    MAX_PATH))
         printf("[INFO] ThreadingModel = %ls\n", got);
 
-    /* CTF TIP profile 键——输入法列表出现的关键（真机必须有） */
-    check(key_exists(tip_key), "HKCU CTF TIP profile key exists");
+    /* CTF TIP profile 键：msctf 的 RegisterProfile/RegisterCategory 落点
+     * 是 HKLM（系统级，需管理员）；HKCU 一并探测以防 per-user 变体。
+     * 2026-12-16 真机实证：非提权安装时 COM 类 PASS 而 TIP 键缺失。 */
+    bool tip_hklm = key_exists(HKEY_LOCAL_MACHINE, tip_key);
+    bool tip_hkcu = key_exists(HKEY_CURRENT_USER, tip_key);
+    if (tip_hklm)
+        info("CTF TIP profile key exists (HKLM, system-wide)");
+    if (tip_hkcu)
+        info("CTF TIP profile key exists (HKCU)");
+    check(tip_hklm || tip_hkcu, "CTF TIP profile key exists (HKLM or HKCU)");
 }
 
-/* ---- 完整状态（--status：注册硬指标 + 运行时） ---- */
+/* ---- msctf 组件探测 ----
+ * CoCreateInstance 是否成功是注册失败的第一分叉点：创建失败=会话/权限
+ * 根本障碍；创建成功但注册 API 失败=写 HKLM 被拒（E_ACCESSDENIED 等）。 */
+static void probe_msctf(void) {
+    ITfCategoryMgr *cat = NULL;
+    HRESULT hr = CoCreateInstance(CLSID_TF_CategoryMgr, NULL,
+                                  CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr,
+                                  (void **)&cat);
+    printf("[INFO] CoCreateInstance(TF_CategoryMgr) -> 0x%08lX\n",
+           (unsigned long)hr);
+    if (SUCCEEDED(hr))
+        cat->Release();
 
-static void report_status(void) {
-    report_registration();
+    ITfInputProcessorProfileMgr *prof = NULL;
+    hr = CoCreateInstance(CLSID_TF_InputProcessorProfiles, NULL,
+                          CLSCTX_INPROC_SERVER,
+                          IID_ITfInputProcessorProfileMgr, (void **)&prof);
+    printf("[INFO] CoCreateInstance(TF_InputProcessorProfiles) -> 0x%08lX\n",
+           (unsigned long)hr);
+    if (SUCCEEDED(hr))
+        prof->Release();
+}
 
+/* ---- 运行时状态（--status 追加：自启键 + 引擎进程） ---- */
+
+static void report_run_state(void) {
     wchar_t run_val[MAX_PATH];
-    if (read_reg_sz(L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+    if (read_reg_sz(HKEY_CURRENT_USER,
+                    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                     L"TypeLite", run_val, MAX_PATH))
         printf("[INFO] autostart Run entry = %ls\n", run_val);
     else
@@ -185,7 +224,13 @@ int main(int argc, char **argv) {
 
     if (mode == M_STATUS) {
         info("== TypeLite registration status (read-only) ==");
-        report_status();
+        report_registration();
+        /* probe_msctf 需 COM；--status 走独立初始化（不动注册） */
+        if (SUCCEEDED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) {
+            probe_msctf();
+            CoUninitialize();
+        }
+        report_run_state();
         printf("\n%d failure(s)\n", g_failures);
         return 0; /* status 永不失败退出：它就是给人看的 */
     }
@@ -216,20 +261,24 @@ int main(int argc, char **argv) {
                      kClsidStr);
         _snwprintf_s(clsid_key, 160, _TRUNCATE,
                      L"Software\\Classes\\CLSID\\%s", kClsidStr);
-        check(read_reg_sz(inproc_key, NULL, got, MAX_PATH) &&
+        check(read_reg_sz(HKEY_CURRENT_USER, inproc_key, NULL, got,
+                          MAX_PATH) &&
                   _wcsicmp(got, dll) == 0,
               "HKCU InprocServer32 == dll path");
-        check(read_reg_sz(inproc_key, L"ThreadingModel", got, MAX_PATH) &&
+        check(read_reg_sz(HKEY_CURRENT_USER, inproc_key, L"ThreadingModel",
+                          got, MAX_PATH) &&
                   wcscmp(got, L"Apartment") == 0,
               "ThreadingModel == Apartment");
 
         hr = unreg();
         printf("DllUnregisterServer -> 0x%08lX\n", (unsigned long)hr);
-        check(!key_exists(clsid_key), "CLSID key removed");
+        check(!key_exists(HKEY_CURRENT_USER, clsid_key),
+              "CLSID key removed");
 
         rc = g_failures == 0 ? 0 : 1;
     } else if (mode == M_INSTALL) {
         info("== TypeLite install registration ==");
+        probe_msctf();
         HRESULT hr = reg();
         printf("[INFO] DllRegisterServer -> 0x%08lX\n", (unsigned long)hr);
         if (FAILED(hr)) {
@@ -250,7 +299,8 @@ int main(int argc, char **argv) {
         wchar_t clsid_key[160];
         _snwprintf_s(clsid_key, 160, _TRUNCATE,
                      L"Software\\Classes\\CLSID\\%s", kClsidStr);
-        check(!key_exists(clsid_key), "CLSID key removed");
+        check(!key_exists(HKEY_CURRENT_USER, clsid_key),
+              "CLSID key removed");
         printf("\n%d failure(s)\n", g_failures);
         rc = (rc != 0 || g_failures != 0) ? 1 : 0;
     }

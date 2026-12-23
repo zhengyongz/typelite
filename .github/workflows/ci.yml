@@ -51,6 +51,26 @@ jobs:
       - name: Smoke
         run: ctest --test-dir build --build-config Release --output-on-failure
 
+      # T-030d 注册链实测（runner 本身是管理员）：验证 msctf 的
+      # Category/Profile 在提升上下文能写进 HKLM CTF TIP。
+      # 关键行进 annotation（匿名可读），本步骤失败不影响 CI 结论。
+      - name: TSF registration probe (windows, elevated)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = "build\platform\win\Release\tl-tsf-register-check.exe"
+          if (!(Test-Path $exe)) {
+            $exe = (Get-ChildItem build -Recurse -Filter tl-tsf-register-check.exe | Select-Object -First 1).FullName
+          }
+          & $exe --install 2>&1 | Tee-Object -FilePath reg-install.log
+          & $exe --status 2>&1 | Tee-Object -FilePath reg-status.log
+          Get-Content reg-install.log, reg-status.log |
+            Select-String -Pattern "DllRegisterServer|CTF TIP|CoCreateInstance|failure" |
+            Select-Object -First 10 |
+            ForEach-Object { Write-Host "::notice title=REG::$($_.Line)" }
+          & $exe --uninstall 2>&1 | Out-Null
+
       # T-030d：Windows 产物打包上传（登录仓库即可从 run 页下载装真机）
       - name: Package dist (windows)
         if: runner.os == 'Windows'

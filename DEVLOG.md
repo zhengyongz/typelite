@@ -2,6 +2,18 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-16（二次）· T-030d 真机二次反馈定案：TSF 注册落点=HKLM，安装改为一次性提权
+
+用户重装新包后输出：`DllRegisterServer -> 0x80028017` + `[PASS] HKCU COM class key exists`（InprocServer32/ThreadingModel 全对）+ `[FAIL] HKCU CTF TIP profile key exists`。
+
+- **定位**：COM 类键写 HKCU 成功——per-user COM 注册是官方合法位置；失败点在 msctf 侧：`ITfCategoryMgr::RegisterCategory` / `ITfInputProcessorProfileMgr::RegisterProfile` 的落点是 **HKLM\SOFTWARE\Microsoft\CTF\TIP**（系统级），普通用户上下文 E_ACCESSDENIED。Weasel 源码佐证：注册走 HKCR + 安装必须管理员，行业一致。**D-021③「HKCU 免管理员，需真机实证 CTF 认账」——真机实证结论：CTF 不认账**。
+- **修复（D-021 修订，一次性 UAC）**：
+  - install/uninstall.bat 自提权：`net session` 检测 → PowerShell `Start-Process -Verb RunAs` 拉起自身；日用零权限不变；用户点否/提权失败有明确提示（备用：右键以管理员运行）。
+  - 注册逻辑透出真实 HRESULT（不再统一 SELFREG_E_CLASS）；categories/profile 独立尝试（写不同键，失败互不掩盖，第一失败点透出）。
+  - 工具加 `probe_msctf()`（CoCreateInstance 探测=失败第一分叉点：创建失败 vs 写 HKLM 被拒）+ **CTF TIP 键 HKLM/HKCU 双位置断言**（分别打印实际位置）；CMake 给 register-check 目标显式补 ole32/advapi32/uuid。
+  - CI windows job 加「管理员环境 --install 实测」步骤（continue-on-error + 关键行 `::notice` 广播 → 匿名可读）：直接验证提升上下文里 msctf 注册的真实结果（HKLM 键是否出现），不再依赖无参冒烟的宽容断言。
+- 待办：CI 跑绿后看 REG annotation 确认管理员路径成立 → 新包用户重装验收（预期：安装时弹一次 UAC，装完 Win+空格可见 TypeLite）。
+
 ## 2026-12-16 · T-030d 真机验收失败排障：安装注册链改走可见工具
 
 用户真机（Win10 1366×768）验收反馈：install.bat 安装完成并重启后，Win+空格输入法列表无 TypeLite——注册链静默失败的实证。

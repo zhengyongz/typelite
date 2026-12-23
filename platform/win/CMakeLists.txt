@@ -49,9 +49,10 @@ target_compile_options(typelite-tsf PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 # 产物名跨工具链统一为 typelite-tsf.dll（mingw 默认加 lib 前缀）
 set_target_properties(typelite-tsf PROPERTIES PREFIX "")
 
-# 注册冒烟工具：LoadLibrary DLL → DllRegisterServer → 断言 HKCU
-# 注册表 → DllUnregisterServer → 断言清理（CI 无头可跑）
+# 注册工具：四模式（CI 冒烟 / --install / --uninstall / --status）。
+# msctf 探测需 ole32（COM）+ uuid（CLSID_TF_* 系 GUID）+ advapi32（注册表）。
 add_executable(tl-tsf-register-check tsf-register-check.cpp)
+target_link_libraries(tl-tsf-register-check PRIVATE ole32 advapi32 uuid)
 target_compile_options(tl-tsf-register-check PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 add_test(NAME tsf_register_check COMMAND tl-tsf-register-check)
 set_tests_properties(tsf_register_check PROPERTIES TIMEOUT 60)

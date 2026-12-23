@@ -1,12 +1,29 @@
 @echo off
 rem ============================================================
-rem  TypeLite user-scope uninstaller (T-030d) - NO admin required
+rem  TypeLite uninstaller (T-030d) - one-time UAC elevation
 rem  Gracefully stops the engine host (persists user dict),
 rem  unregisters the TSF service, removes autostart + files.
 rem  User dictionary in %APPDATA%\TypeLite is KEPT.
+rem
+rem  WHY ADMIN: unregistering the TSF category/profile keys
+rem  under HKLM\SOFTWARE\Microsoft\CTF\TIP needs administrator
+rem  rights (same as install, 2026-12-16).
 rem ============================================================
 setlocal
 set "DEST=%LOCALAPPDATA%\Programs\TypeLite"
+
+rem --- Elevate once if not already administrator ---
+net session >nul 2>&1
+if errorlevel 1 (
+    echo Requesting administrator rights for uninstall...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    if errorlevel 1 (
+        echo.
+        echo Elevation failed or was declined - uninstall cancelled.
+        pause
+    )
+    exit /b 0
+)
 
 if not exist "%DEST%\typelite-tsf.dll" (
     echo TypeLite is not installed ^(nothing at %DEST%^).

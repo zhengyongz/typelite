@@ -182,18 +182,23 @@ HRESULT tl_tsf_register_server(void) {
     BOOL uninit = FALSE;
     com_ensure_init(&uninit);
 
-    /* COM 类直写注册表；TSF 侧经系统服务（均 HKCU，免管理员） */
+    /* COM 类直写注册表（HKCU\Software\Classes 是官方支持的 per-user
+     * COM 位置，免管理员即可写） */
     if (!register_com_class()) {
         if (uninit) CoUninitialize();
         return SELFREG_E_CLASS;
     }
 
-    HRESULT hr = register_categories();
-    if (SUCCEEDED(hr))
-        hr = register_profile();
+    /* 2026-12-16 真机二次实证：CategoryMgr/ProfileMgr 的注册落点是
+     * HKLM\SOFTWARE\Microsoft\CTF\TIP（系统级），普通用户上下文返回
+     * E_ACCESSDENIED——故安装须提权（install.bat 自提权，一次性 UAC）。
+     * 两项独立尝试（写不同注册表键，失败互不掩盖），真实 HRESULT
+     * 透出到 DllRegisterServer 返回值——--install 输出即排障依据。 */
+    HRESULT hr_cat = register_categories();
+    HRESULT hr_prof = register_profile();
     if (uninit)
         CoUninitialize();
-    return SUCCEEDED(hr) ? S_OK : SELFREG_E_CLASS;
+    return FAILED(hr_cat) ? hr_cat : hr_prof;
 }
 
 HRESULT tl_tsf_unregister_server(void) {

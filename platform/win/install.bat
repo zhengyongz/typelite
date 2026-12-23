@@ -1,19 +1,38 @@
 @echo off
 rem ============================================================
-rem  TypeLite user-scope installer (T-030d) - NO admin required
+rem  TypeLite installer (T-030d) - one-time UAC elevation
 rem  Installs to %LOCALAPPDATA%\Programs\TypeLite, registers
-rem  the TSF service under HKCU, sets up logon auto-start.
+rem  the TSF service, sets up logon auto-start.
+rem
+rem  WHY ADMIN: msctf writes TSF category/profile registration
+rem  to HKLM\SOFTWARE\Microsoft\CTF\TIP (system-wide, needs
+rem  administrator rights). A non-elevated attempt leaves the
+rem  CTF TIP key missing and "TypeLite" never shows in Win+Space
+rem  (real-machine lesson, 2026-12-16). Elevation is used only
+rem  for this one-time install; daily use needs no special rights.
 rem
 rem  Registration runs through tl-tsf-register-check.exe
 rem  --install (prints HRESULTs + asserts registry keys),
-rem  NOT regsvr32: /s swallows all errors and its COM
-rem  apartment is not guaranteed ready - a silent failure
-rem  here means "TypeLite" never shows in Win+Space
-rem  (real-machine lesson, 2026-12-16).
+rem  never regsvr32 (it swallows errors).
 rem ============================================================
 setlocal
 set "DEST=%LOCALAPPDATA%\Programs\TypeLite"
 set "SRC=%~dp0"
+
+rem --- Elevate once if not already administrator ---
+net session >nul 2>&1
+if errorlevel 1 (
+    echo Requesting administrator rights, one-time only.
+    echo Windows needs admin to register an input method system-wide.
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    if errorlevel 1 (
+        echo.
+        echo Elevation failed or was declined - install cancelled.
+        echo Alternative: right-click install.bat, Run as administrator.
+        pause
+    )
+    exit /b 0
+)
 
 echo Installing TypeLite to:
 echo   %DEST%
@@ -27,7 +46,7 @@ xcopy "%SRC%tl-tsf-register-check.exe" "%DEST%\" /Y /I /Q >nul || goto :fail
 if exist "%SRC%tsf-probe.exe" xcopy "%SRC%tsf-probe.exe" "%DEST%\" /Y /I /Q >nul
 xcopy "%SRC%dict\" "%DEST%dict\" /E /I /Y /Q >nul || goto :fail
 
-rem --- Register the TSF text service (writes HKCU only) ---
+rem --- Register the TSF text service ---
 "%DEST%\tl-tsf-register-check.exe" --install
 if errorlevel 1 goto :fail
 
