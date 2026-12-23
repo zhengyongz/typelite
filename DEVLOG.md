@@ -12,7 +12,8 @@
   - 注册逻辑透出真实 HRESULT（不再统一 SELFREG_E_CLASS）；categories/profile 独立尝试（写不同键，失败互不掩盖，第一失败点透出）。
   - 工具加 `probe_msctf()`（CoCreateInstance 探测=失败第一分叉点：创建失败 vs 写 HKLM 被拒）+ **CTF TIP 键 HKLM/HKCU 双位置断言**（分别打印实际位置）；CMake 给 register-check 目标显式补 ole32/advapi32/uuid。
   - CI windows job 加「管理员环境 --install 实测」步骤（continue-on-error + 关键行 `::notice` 广播 → 匿名可读）：直接验证提升上下文里 msctf 注册的真实结果（HKLM 键是否出现），不再依赖无参冒烟的宽容断言。
-- 待办：CI 跑绿后看 REG annotation 确认管理员路径成立 → 新包用户重装验收（预期：安装时弹一次 UAC，装完 Win+空格可见 TypeLite）。
+- **CI 实证（run 51335095889 windows job，runner 即管理员）**：`CoCreateInstance(TF_CategoryMgr/TF_InputProcessorProfiles) → S_OK`、`DllRegisterServer → S_OK`、`CTF TIP profile key exists (HKLM, system-wide) → PASS`、`0 failure(s)`——提权方案闭环验证；新 artifact `typelite-win-dist` 已出（1.9MB，90 天）。macOS job 本轮 runner 卡死 15 分钟被取消（基础设施波动；同代码前几轮全绿、本轮 macOS 侧零改动，非回归）。
+- 待办：真机重装验收（预期：安装弹一次 UAC → 注册 S_OK → Win+空格出现 TypeLite）。
 
 ## 2026-12-16 · T-030d 真机验收失败排障：安装注册链改走可见工具
 
