@@ -2,7 +2,16 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
-## 2026-12-16（二次）· T-030d 真机二次反馈定案：TSF 注册落点=HKLM，安装改为一次性提权
+## 2026-12-23 · T-030d 真机闭环 + T-030e 立项：运行期四问题方案（待审）
+
+用户真机三测：**安装链收官**（可安装、Win+空格可切到 TypeLite——HKLM+UAC 方案实证成立）。运行期暴露四缺陷：①常驻黑色 DOS 框 ②完全无法输入（英文也没有）③宿主闪退（记事本，切换瞬间）④切换整体被拖慢。
+
+- 根因预判（详见方案）：①=server CONSOLE 子系统（确定）；④=按键路径 UI 线程同步 IPC 300ms×2 + 拉起等待（高置信）；②③待数据分叉——CI 无头从未跑过真实 TSF 宿主交互链（probe 走 IPC 直喂，不覆盖按键/组合串/候选窗），首嫌疑 candwin（T-030c 真机首秀）与 EditSession 时序。
+- **T-030e 方案**（NAS Obsidian `项目/typelite/T-030e Win端真机四问题修复方案.md`，待 workbuddy 审查后实施）：A 可观测性先行（TSF 回调薄壳 SEH+MiniDump、TL_LOG DLL 日志、server.log、collect-diag.bat 一键收集器、CI 附 PDB）→ B 黑框（WIN32 子系统+wWinMain）→ C 拖慢（超时收紧 80/250ms、失败退避全直通）→ D 闪退/无输入（candwin 二分开关 TL_TSF_NOCAND、直通防御、状态机审查、吃 A 数据定点修）。预计两轮发包。改动全限 platform/win + CI，不碰引擎 ABI 与 Linux/macOS。
+- 关键认知：崩溃 minidump + PDB 可在 Linux 侧离线分析（llvm-symbolizer 支持 MSVC PDB），无需为排障搬迁工作环境。
+- T-030d 状态改 ✅（安装/注册/自启/切换可见已达成，运行期缺陷独立立项）。
+
+
 
 用户重装新包后输出：`DllRegisterServer -> 0x80028017` + `[PASS] HKCU COM class key exists`（InprocServer32/ThreadingModel 全对）+ `[FAIL] HKCU CTF TIP profile key exists`。
 
