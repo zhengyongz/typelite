@@ -2,6 +2,21 @@
 
 > 倒序追加。im.h（C ABI 契约）每次修订必须在此登记一条。
 
+## 2026-12-24 · T-030e 第0段+第1段实施完成（按审查报告，CI Windows 全绿）
+
+按 workbuddy 审查报告三段式执行，第0段（静态可定缺陷）与第1段（可观测性+黑框+性能）合并一轮发包（审查建议节奏），提交 f142b87（13 文件，967 行新增）。
+
+- **第0段定点修**（审查三个🔴+M1）：
+  - H1 栈野指针：锚点改成员 anchor_rect_/anchor_valid_ + getCaretRect 同步执行优先（被拒退异步沿旧值），返回值=是否有可用锚点（原 SUCCEEDED(hr) 语义错误一并修正）。
+  - H2b Test 阶段提前写宿主：OnTestKeyDown 改无副作用查询+快照，OnKeyDown 按 vk 配对消费后执行 applyResult（pending 带 vk，不匹配作废走全路径）——P2/P3 的共同根因修复。
+  - H2a 五处 RequestEditSession 全检查 hr + TLOG。
+  - H3a 窗口类注册改 GetModuleHandleExW 取 DLL 自身（原 GetModuleHandleW(NULL)=宿主 EXE，DLL 卸载后 WndProc 悬空）；H3b candwin 全状态 CRITICAL_SECTION，emitKey 锁外回调防递归死锁。
+  - M1 超时重算：写 40/读 80/取消收尾 50ms（原 300×2×2=1200ms 最坏→240ms）；server 拉起改轻探 3×30ms 不阻塞 UI 线程（原 1.5s 同步轮询）。
+- **第1段**：A1 SEH 薄壳按 M3 五步契约（写现场→清场→标 dead→eaten=FALSE 放行→不注销 TIP），高危 7 回调+鼠标回路全包，minidump 保留 5 个（dbghelp 动态解析）；A2 TL_LOG=1 DLL 日志；A3 server.log 环形 256KB；A4 collect-diag.bat（Event 1000+WER+注册状态+日志一键收集）；A5 /Zi+/DEBUG+PDB 入 dist（审查 L1：仅 /Zi 不够）；B server WIN32 子系统消黑框（wWinMain+TL_GUI_SUBSYSTEM，ctest 路径不变）；C2 连续 3 次 IPC 失败→server-dead 全直通；D1 双排查轴 TL_TSF_NOCAND/NOCOMPOSITION（审查 M4 四象限）。
+- **取舍记录**：DLL_PROCESS_DETACH 不做强制销窗（loader lock 下 UI 调用有死锁风险；H3a 修正后 DETACH 悬空场景已消除主风险，对象析构路径已有 DestroyWindow）。
+- **验证**：Linux 冒烟绿（win-only 零联动）；CI Windows job 全绿（967 行 MSVC 编译零错 + ctest + 注册探测 S_OK + HKLM TIP 键 PASS + 0 failures）；artifact typelite-win-dist 6.4MB（PDB 入包生效）。macOS job 连续第二轮 runner 卡死取消（15 分钟无输出，同代码上上轮全绿、本轮 macOS 侧零改动，基础设施波动；需绿名义可在网页 Re-run failed jobs）。
+- 下一步：用户下载新包（run 51525233806）重装验收——预期黑框消失、可打字、不闪退；若仍有问题，collect-diag.bat 一键产出诊断包（含 Event 1000 崩溃详情 + minidump，同包 PDB 可离线解析符号行号）。
+
 ## 2026-12-23 · T-030d 真机闭环 + T-030e 立项：运行期四问题方案（待审）
 
 用户真机三测：**安装链收官**（可安装、Win+空格可切到 TypeLite——HKLM+UAC 方案实证成立）。运行期暴露四缺陷：①常驻黑色 DOS 框 ②完全无法输入（英文也没有）③宿主闪退（记事本，切换瞬间）④切换整体被拖慢。
@@ -11,7 +26,7 @@
 - 关键认知：崩溃 minidump + PDB 可在 Linux 侧离线分析（llvm-symbolizer 支持 MSVC PDB），无需为排障搬迁工作环境。
 - T-030d 状态改 ✅（安装/注册/自启/切换可见已达成，运行期缺陷独立立项）。
 
-
+## 2026-12-16（二次）· T-030d 真机二次反馈定案：TSF 注册落点=HKLM，安装改为一次性提权
 
 用户重装新包后输出：`DllRegisterServer -> 0x80028017` + `[PASS] HKCU COM class key exists`（InprocServer32/ThreadingModel 全对）+ `[FAIL] HKCU CTF TIP profile key exists`。
 
