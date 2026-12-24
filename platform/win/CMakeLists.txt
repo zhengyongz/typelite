@@ -13,8 +13,14 @@
 add_executable(typelite-server server.cpp)
 target_link_libraries(typelite-server PRIVATE typelite shell32 ole32)
 # /utf-8 仅 MSVC（clang/mingw 驱动不认）：源文件、引擎 ABI 字符串
-# （UTF-8）按 UTF-8 解释，防 ACP 乱码
-target_compile_options(typelite-server PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+# （UTF-8）按 UTF-8 解释，防 ACP 乱码。
+# T-030e B：GUI 子系统（登录自启不再弹黑框）；TL_GUI_SUBSYSTEM 启用
+# wWinMain 入口（mingw 下 wWinMain/wmain 均需 -municode，MSVC 自动处理）
+set_target_properties(typelite-server PROPERTIES WIN32_EXECUTABLE ON)
+target_compile_definitions(typelite-server PRIVATE TL_GUI_SUBSYSTEM)
+target_compile_options(typelite-server PRIVATE
+    "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>"
+    "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-municode>")
 
 add_executable(tsf-probe tsf-probe.cpp)
 # probe 是纯 IPC 客户端（不链引擎、不含引擎符号）：显式取 ABI 头路径
@@ -39,6 +45,7 @@ add_library(typelite-tsf SHARED
     tsf/tsf-main.cpp
     tsf/tsf-composition.cpp
     tsf/tsf-register.cpp
+    tsf/tsf-seh.cpp
     tsf/ipc-client.cpp
     tsf/keys.cpp
     tsf/candwin.cpp
@@ -57,12 +64,27 @@ target_compile_options(tl-tsf-register-check PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:
 add_test(NAME tsf_register_check COMMAND tl-tsf-register-check)
 set_tests_properties(tsf_register_check PROPERTIES TIMEOUT 60)
 
+# ================= T-030e A5：调试符号入包（崩溃 offset→符号必需） =================
+# /Zi 生成 PDB，链接器 /DEBUG 写入调试目录（审查 L1：仅 /Zi 不够）。
+# PDB 随 dist 打包但不进安装目录（排障时与同包二进制 GUID 匹配）。
+if(MSVC)
+    target_compile_options(typelite-server PRIVATE /Zi)
+    target_compile_options(typelite-tsf PRIVATE /Zi)
+    target_link_options(typelite-server PRIVATE /DEBUG)
+    target_link_options(typelite-tsf PRIVATE /DEBUG)
+endif()
+
 # ================= T-030d：分发布局（cmake --install → zip） =================
 # 产物即用户级安装包：根目录 exe/dll/bat/README + dict/。
 install(TARGETS typelite-server tsf-probe tl-tsf-register-check typelite-tsf
         RUNTIME DESTINATION .
         LIBRARY DESTINATION .
         ARCHIVE DESTINATION .)
+if(MSVC)
+    install(FILES $<TARGET_PDB_FILE:typelite-server> DESTINATION . OPTIONAL)
+    install(FILES $<TARGET_PDB_FILE:typelite-tsf> DESTINATION . OPTIONAL)
+endif()
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/dict/ DESTINATION dict
         FILES_MATCHING PATTERN "*.tsv" PATTERN "*.txt")
-install(FILES install.bat uninstall.bat README-win.md DESTINATION .)
+install(FILES install.bat uninstall.bat collect-diag.bat README-win.md
+        DESTINATION .)

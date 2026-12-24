@@ -20,6 +20,11 @@ static const int kCommentGap = 6;  /* 词文与注释间距 */
 static const wchar_t kClassName[] = L"TypeLiteCandidateWnd";
 static bool class_registered = false;
 
+/* 本 DLL 数据段内锚点：GetModuleHandleEx 定位 DLL 自身模块用（T-030e
+ * H3a：原 GetModuleHandleW(NULL) 拿到的是宿主 EXE——窗口类注册在
+ * 宿主名下，DLL 卸载后 WndProc 指向已释放代码段 = 崩溃源） */
+static volatile DWORD g_module_anchor_candwin = 0;
+
 static void registerClass(HINSTANCE inst) {
     if (class_registered)
         return;
@@ -44,14 +49,19 @@ CandWindow::CandWindow()
     memset(cells_, 0, sizeof(cells_));
     memset(&win_rect_, 0, sizeof(win_rect_));
     memset(&anchor_, 0, sizeof(anchor_));
+    InitializeCriticalSection(&lock_);
 }
 
 CandWindow::~CandWindow() {
     hide();
+    /* 析构时无并发消息可到（同线程），锁外销毁安全；先清 USERDATA
+     * 防 WndProc 尾巴期拿到悬空 this */
     if (hwnd_ != NULL) {
+        SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
         DestroyWindow(hwnd_);
         hwnd_ = NULL;
     }
+    DeleteCriticalSection(&lock_);
 }
 
 /* WndProc 是静态成员——GWLP_USERDATA 挂 this（CreateWindow 后立刻
@@ -104,7 +114,15 @@ LRESULT CALLBACK CandWindow::wndProc(HWND h, UINT msg, WPARAM wp,
 void CandWindow::ensureWindow() {
     if (hwnd_ != NULL)
         return;
-    HINSTANCE inst = (HINSTANCE)GetModuleHandleW(NULL); /* DLL 自身 */
+    /* T-030e H3a：取 DLL 自身模块（原 GetModuleHandleW(NULL) 是宿主
+     * EXE；窗口类必须注册在 DLL 名下，DllCanUnloadNow 后类与
+     * WndProc 同生命周期） */
+    HMODULE hmod = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)&g_module_anchor_candwin, &hmod))
+        return;
+    HINSTANCE inst = (HINSTANCE)hmod;
     registerClass(inst);
     hwnd_ = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClassName,
@@ -115,13 +133,23 @@ void CandWindow::ensureWindow() {
 }
 
 int CandWindow::hitTest(POINT pt) const {
-    for (int i = 0; i < cand_count_ && i < 10; ++i)
-        if (PtInRect(&cells_[i], pt))
-            return i;
-    return -1;
+    /* H3b：消息泵线程与 TSF 回调线程可能交错 update()——锁内取快照；
+     * 锁释放后 emitKey 在锁外（防递归死锁） */
+    EnterCriticalSection(&lock_);
+    int hit = -1;
+    for (int i = 0; i < cand_count_ && i < 10; ++i) {
+        if (PtInRect(&cells_[i], pt)) {
+            hit = i;
+            break;
+        }
+    }
+    LeaveCriticalSection(&lock_);
+    return hit;
 }
 
 void CandWindow::emitKey(uint32_t key) const {
+    /* H3b：锁外回调宿主（mouseKeyTrampoline 会再进按键路径→可能再
+     * 调 update()/hide()，持锁回调 = 递归死锁） */
     if (sink_ != NULL)
         sink_(key, sink_user_);
 }
@@ -173,9 +201,13 @@ void CandWindow::update(const TLResult &r, const RECT &anchor) {
         hide();
         return;
     }
+    /* H3b：TSF 回调跨线程可达本函数，全程持锁；锁内无宿主回调 */
+    EnterCriticalSection(&lock_);
     ensureWindow();
-    if (hwnd_ == NULL)
+    if (hwnd_ == NULL) {
+        LeaveCriticalSection(&lock_);
         return;
+    }
 
     cand_count_ = r.candidate_count > 10 ? 10 : r.candidate_count;
     anchor_ = anchor;
@@ -313,14 +345,24 @@ void CandWindow::update(const TLResult &r, const RECT &anchor) {
     DeleteObject(bmp);
     DeleteDC(mem);
     ReleaseDC(hwnd_, screen);
+    LeaveCriticalSection(&lock_);
 }
 
 void CandWindow::hide() {
+    EnterCriticalSection(&lock_);
     if (hwnd_ != NULL && shown_) {
         ShowWindow(hwnd_, SW_HIDE);
         shown_ = false;
     }
     cand_count_ = 0;
+    LeaveCriticalSection(&lock_);
+}
+
+bool CandWindow::visible() {
+    EnterCriticalSection(&lock_);
+    bool v = hwnd_ != NULL && shown_;
+    LeaveCriticalSection(&lock_);
+    return v;
 }
 
 } /* namespace typelite */

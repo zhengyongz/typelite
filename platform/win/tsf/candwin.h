@@ -17,7 +17,10 @@
  *   滚轮上/下   → TLK_PAGE_UP / TLK_PAGE_DOWN
  *   其余消息不动焦点
  *
- * 线程约定：整个对象存活于宿主应用线程（TSF 调用线程）；
+ * 线程约定（T-030e H3b 修正）：TSF 回调不保证同线程（按键在宿主 UI
+ * 线程、焦点事件来自 TSF 线程、组合串终止可能来自编辑线程）——所有
+ * 状态经 lock_（CRITICAL_SECTION）保护；回调宿主（emitKey →
+ * mouseKeyTrampoline）在锁外执行，防递归死锁。
  * 消息由宿主消息泵派发（我们只 CreateWindow，不跑独立泵）。
  */
 #ifndef TYPELITE_TSF_CANDWIN_H
@@ -44,7 +47,7 @@ public:
     void update(const TLResult &r, const RECT &anchor);
 
     void hide();
-    bool visible() const { return hwnd_ != NULL && shown_; }
+    bool visible();
 
     /* 鼠标折算结果：由 WndProc 分发时调用 —— 指针即"本窗口产生了一次
      * 用户交互，请把 key 当作键事件送引擎"。 */
@@ -60,9 +63,8 @@ private:
     static CandWindow *self(HWND h);
 
     void ensureWindow();
-    void repaint(const TLResult &r);
-    int hitTest(POINT pt) const; /* -1..8：第 N 格（0 起），-1 无 */
-    void emitKey(uint32_t key) const;
+    int hitTest(POINT pt) const; /* -1..8：第 N 格（0 起），-1 无（锁内） */
+    void emitKey(uint32_t key) const; /* 锁外回调（H3b：防递归死锁） */
 
     HWND hwnd_;
     bool shown_;
@@ -74,6 +76,8 @@ private:
     /* 派发回调（宿主 = TypeliteTSF：把键走正常按键路径） */
     void (*sink_)(uint32_t, void *);
     void *sink_user_;
+
+    mutable CRITICAL_SECTION lock_; /* H3b：TSF 回调跨线程，全状态加锁 */
 };
 
 } /* namespace typelite */

@@ -43,6 +43,7 @@ if not exist "%DEST%" mkdir "%DEST%"
 xcopy "%SRC%typelite-tsf.dll"          "%DEST%\" /Y /I /Q >nul || goto :fail
 xcopy "%SRC%typelite-server.exe"       "%DEST%\" /Y /I /Q >nul || goto :fail
 xcopy "%SRC%tl-tsf-register-check.exe" "%DEST%\" /Y /I /Q >nul || goto :fail
+xcopy "%SRC%collect-diag.bat"           "%DEST%\" /Y /I /Q >nul || goto :fail
 if exist "%SRC%tsf-probe.exe" xcopy "%SRC%tsf-probe.exe" "%DEST%\" /Y /I /Q >nul
 xcopy "%SRC%dict\" "%DEST%dict\" /E /I /Y /Q >nul || goto :fail
 
@@ -68,6 +69,9 @@ echo.
 echo If "TypeLite" still does not appear in Win+Space, run:
 echo   "%DEST%\tl-tsf-register-check.exe" --status
 echo and send the full output back for troubleshooting.
+echo.
+echo If anything goes wrong while using TypeLite (crash, no input),
+echo double-click collect-diag.bat and send back the file it makes.
 echo.
 echo User data (learned words) is kept in: %%APPDATA%%\TypeLite
 echo.

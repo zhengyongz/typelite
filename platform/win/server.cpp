@@ -27,6 +27,7 @@
  */
 
 #include <windows.h>
+#include <shellapi.h> /* CommandLineToArgvW（GUI 入口重组 argv） */
 #include <shlobj.h> /* SHGetKnownFolderPath */
 
 #include <stdarg.h>
@@ -41,33 +42,86 @@
 #include "typelite/im.h"
 #include "proto.h"
 
-/* ================= 日志 ================= */
+/* ================= 日志（T-030e A3：默认落文件） ================= */
 
 static bool g_verbose = false;
+static FILE *g_logf = NULL;
+static CRITICAL_SECTION g_log_lock;
+static bool g_log_lock_init = false;
 
-/* 错误级：始终输出（stderr + OutputDebugString，后台拉起无控制台时
- * 仍可被 DebugView 捕获） */
-static void log_error(const char *fmt, ...) {
-    char buf[512];
-    va_list ap;
-    va_start(ap, fmt);
-    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
-    va_end(ap);
-    fprintf(stderr, "%s\n", buf);
-    fflush(stderr);
-    OutputDebugStringA(buf);
-    OutputDebugStringA("\n");
+static void log_lock_init(void) {
+    if (!g_log_lock_init) {
+        InitializeCriticalSection(&g_log_lock);
+        g_log_lock_init = true;
+    }
 }
 
-static void log_info(const char *fmt, ...) {
-    if (!g_verbose) return;
+/* %APPDATA%\TypeLite\server.log：环形（>256KB 重写）。GUI 子系统下
+ * stderr 无效，文件是唯一可靠出口（审查 M2/问题3）。 */
+static FILE *log_file_get(void) {
+    if (g_logf != NULL)
+        return g_logf;
+    PWSTR roam = NULL;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,
+                                    KF_FLAG_DEFAULT, NULL, &roam)))
+        return NULL;
+    wchar_t dir[MAX_PATH];
+    _snwprintf_s(dir, MAX_PATH, _TRUNCATE, L"%s\\TypeLite", roam);
+    wchar_t path[MAX_PATH + 32];
+    _snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\\server.log", dir);
+    CoTaskMemFree(roam);
+    CreateDirectoryW(dir, NULL); /* 幂等 */
+
+    _wfopen_s(&g_logf, path, L"a");
+    if (g_logf != NULL) {
+        /* 环形：超 256KB 截断重写 */
+        fseek(g_logf, 0, SEEK_END);
+        if (ftell(g_logf) > 256 * 1024) {
+            fclose(g_logf);
+            _wfopen_s(&g_logf, path, L"w");
+        }
+    }
+    return g_logf;
+}
+
+static void log_write(const char *fmt, va_list ap, bool force) {
     char buf[512];
+    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    log_lock_init();
+    EnterCriticalSection(&g_log_lock);
+    FILE *f = log_file_get();
+    if (f != NULL) {
+        fprintf(f, "[%02u-%02u %02u:%02u:%02u] ", st.wMonth, st.wDay,
+                st.wHour, st.wMinute, st.wSecond);
+        fprintf(f, "%s\n", buf);
+        fflush(f);
+    }
+    LeaveCriticalSection(&g_log_lock);
+    if (force || g_verbose) {
+        fprintf(stderr, "%s\n", buf); /* 有控制台时可见（GUI 下无害） */
+        fflush(stderr);
+        OutputDebugStringA(buf);
+        OutputDebugStringA("\n");
+    }
+}
+
+/* 错误级：始终落盘 + 控制台/调试器可见 */
+static void log_error(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
+    log_write(fmt, ap, true);
     va_end(ap);
-    fprintf(stderr, "%s\n", buf);
-    fflush(stderr);
+}
+
+/* 信息级：默认也落盘（server.log 是 A3 的主通道；现有调用点均为
+ * 启动/关闭等关键事件，无高频路径） */
+static void log_info(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    log_write(fmt, ap, true);
+    va_end(ap);
 }
 
 /* ================= 路径工具 ================= */
@@ -226,20 +280,7 @@ static void handle_client(HANDLE hPipe) {
 
 /* ================= 入口 ================= */
 
-static void print_usage(void) {
-    printf("typelite-server 0.0.1 (IPC proto v%u)\n\n"
-           "TypeLite engine host: serves key requests over \\\\.\\pipe\\typelite-v1\n\n"
-           "Usage:\n"
-           "  typelite-server [--user-dir DIR] [--data-dir DIR] [--verbose]\n"
-           "    --user-dir  user data dir (default %%APPDATA%%\\TypeLite\\user;\n"
-           "                env TL_USER_DIR; auto-created)\n"
-           "    --data-dir  dict dir (default <exe>\\dict; env TL_DATA_DIR)\n"
-           "    --verbose   log to stderr\n"
-           "    --version   print version\n",
-           TL_PROTO_VERSION);
-}
-
-int wmain(int argc, wchar_t **argv) {
+static int server_main(int argc, wchar_t **argv) {
     std::wstring user_dir, data_dir;
 
     for (int i = 1; i < argc; ++i) {
@@ -250,11 +291,12 @@ int wmain(int argc, wchar_t **argv) {
         } else if (wcscmp(argv[i], L"--verbose") == 0) {
             g_verbose = true;
         } else if (wcscmp(argv[i], L"--version") == 0) {
-            printf("typelite-server 0.0.1 (IPC proto v%u)\n",
-                   TL_PROTO_VERSION);
+            log_info("typelite-server 0.0.1 (IPC proto v%u)",
+                     TL_PROTO_VERSION);
             return 0;
         } else if (wcscmp(argv[i], L"--help") == 0) {
-            print_usage();
+            log_info("usage: typelite-server [--user-dir DIR] "
+                     "[--data-dir DIR] [--verbose]");
             return 0;
         } else {
             log_error("typelite-server: unknown option (try --help)");
@@ -341,3 +383,20 @@ int wmain(int argc, wchar_t **argv) {
     }
     return 0;
 }
+
+/* ---------- 双入口（T-030e B：GUI 子系统消黑框） ----------
+ * TL_GUI_SUBSYSTEM（CMake 于正式构建定义）→ wWinMain：WIN32 子系统
+ * 无控制台窗口，stdout/stderr 无效（日志走 server.log，A3）；
+ * 未定义时保留 wmain（Debug/交叉验证/ctest 路径不变）。 */
+#ifdef TL_GUI_SUBSYSTEM
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    int rc = server_main(argc, argv);
+    if (argv != NULL)
+        LocalFree(argv);
+    return rc;
+}
+#else
+int wmain(int argc, wchar_t **argv) { return server_main(argc, argv); }
+#endif

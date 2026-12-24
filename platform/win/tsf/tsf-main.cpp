@@ -3,9 +3,10 @@
  * ============================================================================
  * 生命周期：TSF 激活本服务时经类工厂创建 TypeliteTSF（每线程管理器一份），
  * Activate 里 Advise 各 sink；Deactivate 里 Unadvise 并释放。
- * 按键：OnTestKeyDown 即执行（翻译 → IPC → 渲染），OnKeyDown 用
- * pending 标志去重（Weasel 模式：兼容 QQ2012 只发 OnKeyDown、
- * Word 2010 多次 OnTestKeyDown 的应用怪癖）。
+ * 按键（T-030e H2b 修订）：OnTestKeyDown 只查询引擎+快照（无副作用，
+ * 符合 TSF 规范），OnKeyDown 配对消费快照并执行渲染——兼容 QQ2012
+ * 只发 OnKeyDown、Word 多次 OnTestKeyDown 的应用怪癖。
+ * 防崩（T-030e A1）：高危回调套 SEH 薄壳（五步契约见 tsf-seh.h）。
  */
 #include "tsf-main.h"
 
@@ -33,6 +34,12 @@ HMODULE tl_tsf_module_handle(void) { return g_module; }
 void tl_tsf_object_count_add(LONG delta) { InterlockedExchangeAdd(&g_object_count, delta); }
 
 /* ================= 工具 ================= */
+
+/* 环境开关读取（T-030e D1/D2：排查双轴，审查 M4） */
+static bool env_flag(const wchar_t *name) {
+    wchar_t v[8] = L"";
+    return GetEnvironmentVariableW(name, v, 8) > 0 && v[0] == L'1';
+}
 
 /* UTF-8（引擎 ABI 契约）→ UTF-16（TSF 契约） */
 static std::wstring utf8_to_wide(const char *s) {
@@ -74,10 +81,19 @@ TypeliteTSF::TypeliteTSF()
     : ref_count_(1), thread_mgr_(NULL), client_id_(TF_CLIENTID_NULL),
       tm_sink_cookie_(TF_INVALID_COOKIE),
       key_sink_cookie_(TF_INVALID_COOKIE), composition_(NULL),
-      test_key_pending_(FALSE), last_eaten_(FALSE) {
+      test_key_pending_(FALSE), last_eaten_(FALSE), pending_vk_(0),
+      pending_key_(0), anchor_valid_(FALSE), fail_streak_(0),
+      server_dead_(false), no_cand_(false), no_composition_(false) {
     memset(&last_resp_, 0, sizeof(last_resp_));
+    memset(&anchor_rect_, 0, sizeof(anchor_rect_));
+    /* 排查双轴（T-030e M4）：TL_TSF_NOCAND / TL_TSF_NOCOMPOSITION */
+    no_cand_ = env_flag(L"TL_TSF_NOCAND");
+    no_composition_ = env_flag(L"TL_TSF_NOCOMPOSITION");
     candwin_.setKeySink(mouseKeyTrampoline, this);
     tl_tsf_object_count_add(1);
+    TLOG("TypeliteTSF created (pid=%lu) no_cand=%d no_composition=%d",
+         (unsigned long)GetCurrentProcessId(), (int)no_cand_,
+         (int)no_composition_);
 }
 
 TypeliteTSF::~TypeliteTSF() {
@@ -131,7 +147,27 @@ STDMETHODIMP_(ULONG) TypeliteTSF::Release() {
 
 /* ---------- ITfTextInputProcessor ---------- */
 
+/* SEH 薄壳（T-030e A1，五步契约见 tsf-seh.h）：__try 体只 POD 透传 */
+
 STDMETHODIMP TypeliteTSF::Activate(ITfThreadMgr *ptm, TfClientId tid) {
+    __try {
+        return ActivateImpl(ptm, tid);
+    } __except (tlseh::crash_filter(GetExceptionInformation(), "Activate")) {
+        crash_cleanup("Activate");
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::Deactivate() {
+    __try {
+        return DeactivateImpl();
+    } __except (tlseh::crash_filter(GetExceptionInformation(), "Deactivate")) {
+        crash_cleanup("Deactivate");
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::ActivateImpl(ITfThreadMgr *ptm, TfClientId tid) {
     if (ptm == NULL)
         return E_INVALIDARG;
 
@@ -140,15 +176,18 @@ STDMETHODIMP TypeliteTSF::Activate(ITfThreadMgr *ptm, TfClientId tid) {
     client_id_ = tid;
 
     if (!initThreadMgrEventSink() || !initKeyEventSink()) {
-        Deactivate();
+        DeactivateImpl();
         return E_FAIL;
     }
     /* server 连接不预热：首键按需拉起（正式部署走登录自启，
-     * 按需拉起仅兜底；拉起等待 ≤1.5s 只发生在首次） */
+     * 按需拉起仅兜底）。重置失败退避（C2：新会话给 server 新机会） */
+    server_dead_ = false;
+    fail_streak_ = 0;
+    TLOG("Activate tid=%lu (dead reset)", (unsigned long)tid);
     return S_OK;
 }
 
-STDMETHODIMP TypeliteTSF::Deactivate() {
+STDMETHODIMP TypeliteTSF::DeactivateImpl() {
     candwin_.hide();
     if (last_ctx_ != NULL) {
         last_ctx_->Release();
@@ -176,6 +215,11 @@ STDMETHODIMP TypeliteTSF::Deactivate() {
         thread_mgr_ = NULL;
     }
     client_id_ = TF_CLIENTID_NULL;
+    /* pending 作废：切换后旧快照不可再消费 */
+    test_key_pending_ = FALSE;
+    pending_vk_ = 0;
+    pending_key_ = 0;
+    TLOG("Deactivate done");
     return S_OK;
 }
 
@@ -188,6 +232,17 @@ STDMETHODIMP TypeliteTSF::OnUninitDocumentMgr(ITfDocumentMgr *) {
 
 STDMETHODIMP TypeliteTSF::OnSetFocus(ITfDocumentMgr *focus,
                                      ITfDocumentMgr *prev) {
+    __try {
+        return OnSetFocusDocImpl(focus, prev);
+    } __except (tlseh::crash_filter(GetExceptionInformation(),
+                                  "OnSetFocus(doc)")) {
+        crash_cleanup("OnSetFocus(doc)");
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::OnSetFocusDocImpl(ITfDocumentMgr *focus,
+                                             ITfDocumentMgr *prev) {
     /* 焦点文档切换：切走清码（对齐 Linux focus_out 语义，防跨窗口串扰
      * —— T-020b 已知取舍：多上下文独立状态留待 ABI v3） */
     if ((composition_ != NULL || candwin_.visible()) && focus != prev) {
@@ -200,6 +255,7 @@ STDMETHODIMP TypeliteTSF::OnSetFocus(ITfDocumentMgr *focus,
             resetEngine(NULL);
             finalizeComposition();
         }
+        TLOG("OnSetFocus(doc): switched, cleared");
     }
     return S_OK;
 }
@@ -210,6 +266,16 @@ STDMETHODIMP TypeliteTSF::OnPopContext(ITfContext *) { return S_OK; }
 /* ---------- ITfKeyEventSink ---------- */
 
 STDMETHODIMP TypeliteTSF::OnSetFocus(BOOL fForeground) {
+    __try {
+        return OnSetFocusBoolImpl(fForeground);
+    } __except (tlseh::crash_filter(GetExceptionInformation(),
+                                  "OnSetFocus(fg)")) {
+        crash_cleanup("OnSetFocus(fg)");
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::OnSetFocusBoolImpl(BOOL fForeground) {
     /* 进程前后台切换：失焦隐藏候选窗 + 清码 */
     if (!fForeground) {
         candwin_.hide();
@@ -230,29 +296,97 @@ STDMETHODIMP TypeliteTSF::OnSetFocus(BOOL fForeground) {
 }
 
 STDMETHODIMP TypeliteTSF::OnTestKeyDown(ITfContext *ctx, WPARAM wParam,
-                                        LPARAM, BOOL *pfEaten) {
+                                        LPARAM lp, BOOL *pfEaten) {
+    __try {
+        return OnTestKeyDownImpl(ctx, wParam, lp, pfEaten);
+    } __except (tlseh::crash_filter(GetExceptionInformation(),
+                                  "OnTestKeyDown")) {
+        crash_cleanup("OnTestKeyDown");
+        if (pfEaten != NULL)
+            *pfEaten = FALSE; /* 五步契约：该键放行给应用 */
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::OnTestKeyDownImpl(ITfContext *ctx, WPARAM wParam,
+                                            LPARAM, BOOL *pfEaten) {
+    /* T-030e H2b（审查 🔴）：Test 阶段无副作用——只查询引擎（有状态
+     * 的判定必须问引擎）+ 快照结果；写宿主（applyResult）推迟到
+     * OnKeyDown。原实现在此就写宿主，审查复现证实 Test/Key 双事件
+     * 下会重复执行 = 重复上屏/宿主编辑状态竞争（闪退/吞键源）。 */
+    *pfEaten = FALSE;
+    pending_vk_ = 0;
     test_key_pending_ = FALSE;
-    processKey(ctx, wParam, pfEaten);
-    if (*pfEaten)
-        test_key_pending_ = TRUE; /* 等 OnKeyDown 消费，勿重复喂引擎 */
+    if (ctx == NULL)
+        return S_OK;
+
+    const typelite::TranslatedKey t = typelite::translate_key(wParam);
+    if (!t.valid)
+        return S_OK; /* 功能键/快捷键/大写：本地直通，省管道往返 */
+
+    TLProtoResponse resp;
+    BOOL eaten = FALSE;
+    sendEngineKey(ctx, t.key, t.mods, &eaten, &resp);
+    *pfEaten = eaten;
+
+    if (eaten) {
+        pending_vk_ = (uint32_t)wParam;
+        pending_key_ = t.key;
+        last_resp_ = resp;
+        last_eaten_ = TRUE;
+        test_key_pending_ = TRUE;
+        TLOG("TestKeyDown vk=%lu key=%u eaten=1 -> pending",
+             (unsigned long)wParam, (unsigned)t.key);
+    } else {
+        TLOG("TestKeyDown vk=%lu eaten=0", (unsigned long)wParam);
+    }
     return S_OK;
 }
 
-STDMETHODIMP TypeliteTSF::OnKeyDown(ITfContext *ctx, WPARAM wParam, LPARAM,
+STDMETHODIMP TypeliteTSF::OnKeyDown(ITfContext *ctx, WPARAM wParam, LPARAM lp,
                                     BOOL *pfEaten) {
-    if (test_key_pending_) {
-        test_key_pending_ = FALSE;
-        *pfEaten = last_eaten_; /* Test 已执行，只回结果 */
-    } else {
-        processKey(ctx, wParam, pfEaten); /* 怪癖路径：只发 OnKeyDown 的应用 */
+    __try {
+        return OnKeyDownImpl(ctx, wParam, lp, pfEaten);
+    } __except (tlseh::crash_filter(GetExceptionInformation(), "OnKeyDown")) {
+        crash_cleanup("OnKeyDown");
+        if (pfEaten != NULL)
+            *pfEaten = FALSE;
+        return E_FAIL;
     }
+}
+
+STDMETHODIMP TypeliteTSF::OnKeyDownImpl(ITfContext *ctx, WPARAM wParam,
+                                        LPARAM, BOOL *pfEaten) {
+    *pfEaten = FALSE;
+    if (test_key_pending_) {
+        if (pending_vk_ == (uint32_t)wParam) {
+            /* 配对成功：消费 Test 快照——这里是真正写宿主的执行点 */
+            test_key_pending_ = FALSE;
+            pending_vk_ = 0;
+            *pfEaten = last_eaten_;
+            TLOG("KeyDown vk=%lu matched -> apply", (unsigned long)wParam);
+            if (last_eaten_) {
+                applyResult(ctx, last_resp_, pending_key_);
+            }
+            pending_key_ = 0;
+            return S_OK;
+        }
+        /* 键不匹配（Test 与 Key 之间插入了其它键）：pending 作废 */
+        test_key_pending_ = FALSE;
+        pending_vk_ = 0;
+        TLOG("KeyDown vk=%lu MISMATCH pending -> full path",
+             (unsigned long)wParam);
+    }
+    /* 怪癖路径（QQ2012 只发 OnKeyDown）或 pending 作废：全路径执行。
+     * OnKeyDown 是键交付点，允许写宿主。 */
+    processKey(ctx, wParam, pfEaten);
     return S_OK;
 }
 
 STDMETHODIMP TypeliteTSF::OnTestKeyUp(ITfContext *, WPARAM, LPARAM,
                                       BOOL *pfEaten) {
-    test_key_pending_ = FALSE;
-    *pfEaten = FALSE; /* 键抬起一律直通（引擎不消费 release） */
+    test_key_pending_ = FALSE; /* 键抬起：pending 作废（Test/Key 未配对） */
+    *pfEaten = FALSE;          /* 键抬起一律直通（引擎不消费 release） */
     return S_OK;
 }
 
@@ -271,8 +405,19 @@ STDMETHODIMP TypeliteTSF::OnPreservedKey(ITfContext *, REFGUID,
 
 /* ---------- ITfCompositionSink ---------- */
 
-STDMETHODIMP TypeliteTSF::OnCompositionTerminated(TfEditCookie,
+STDMETHODIMP TypeliteTSF::OnCompositionTerminated(TfEditCookie ec,
                                                   ITfComposition *comp) {
+    __try {
+        return OnCompositionTerminatedImpl(ec, comp);
+    } __except (tlseh::crash_filter(GetExceptionInformation(),
+                                  "OnCompositionTerminated")) {
+        crash_cleanup("OnCompositionTerminated");
+        return E_FAIL;
+    }
+}
+
+STDMETHODIMP TypeliteTSF::OnCompositionTerminatedImpl(TfEditCookie,
+                                                      ITfComposition *comp) {
     /* 正常关闭路径（EndSession 先清指针再 EndComposition）到达时
      * isCurrentComposition 为假，直接忽略；真外部终止（应用清场）：
      * 隐藏候选窗 + 引擎同步清码 */
@@ -280,11 +425,35 @@ STDMETHODIMP TypeliteTSF::OnCompositionTerminated(TfEditCookie,
         candwin_.hide();
         finalizeComposition();
         resetEngine(NULL);
+        TLOG("OnCompositionTerminated: external abort, cleared");
     }
     return S_OK;
 }
 
 /* ---------- 按键处理与渲染 ---------- */
+
+/* T-030e H1：锚点成员写入（AnchorSession 调用） */
+void TypeliteTSF::setAnchorRect(const RECT &rc) {
+    anchor_rect_ = rc;
+    anchor_valid_ = TRUE;
+}
+
+/* 审查 M3 五步契约第 2/3 步：薄壳 except 分支调用。自身容忍再崩
+ * （嵌套 __try）；函数内不得有 C++ 对象（C2712）。 */
+void TypeliteTSF::crash_cleanup(const char *where) {
+    TLOG("crash_cleanup at %s", where);
+    __try {
+        candwin_.hide();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    __try {
+        if (composition_ != NULL && last_ctx_ != NULL)
+            endComposition(last_ctx_, TRUE);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    finalizeComposition();
+    server_dead_ = true; /* 后续按键一律直通，直到重新 Activate */
+}
 
 void TypeliteTSF::sendEngineKey(ITfContext *ctx, uint32_t key, uint32_t mods,
                                 BOOL *eaten, TLProtoResponse *resp) {
@@ -299,15 +468,31 @@ void TypeliteTSF::sendEngineKey(ITfContext *ctx, uint32_t key, uint32_t mods,
         last_ctx_->AddRef();
     }
 
-    memset(resp, 0, sizeof(*resp));
-    if (!ipc_.request_key(key, mods, resp)) {
-        /* 管道故障：直通（不卡应用铁律；引擎状态按未收到处理） */
+    if (server_dead_) {
+        /* T-030e C2：dead 模式全直通（Activate/Deactivate 重置） */
+        TLOG("server-dead: direct pass key=%u", (unsigned)key);
         return;
     }
+
+    memset(resp, 0, sizeof(*resp));
+    if (!ipc_.request_key(key, mods, resp)) {
+        /* 管道故障：直通（不卡应用铁律）；连续 3 次进 dead 模式
+         *（审查：3 次阈值合理）——超时收紧后 3 键总开销 <1s */
+        if (++fail_streak_ >= 3) {
+            server_dead_ = true;
+            TLOG("ipc fail streak=%d -> server-dead", fail_streak_);
+        } else {
+            TLOG("ipc fail (%d/3) key=%u", fail_streak_, (unsigned)key);
+        }
+        return;
+    }
+    fail_streak_ = 0;
     *eaten = resp->eaten ? TRUE : FALSE;
 }
 
 void TypeliteTSF::processKey(ITfContext *ctx, WPARAM vk, BOOL *pfEaten) {
+    /* 全路径（怪癖应用只发 OnKeyDown / pending 作废时）：查询+执行。
+     * OnKeyDown 是键交付点，允许写宿主。 */
     *pfEaten = FALSE;
     if (ctx == NULL)
         return;
@@ -328,20 +513,29 @@ void TypeliteTSF::processKey(ITfContext *ctx, WPARAM vk, BOOL *pfEaten) {
         applyResult(ctx, resp, t.key);
 }
 
-/* 候选窗鼠标事件回路：数字选词/翻页 → 引擎键（同一渲染路径） */
+/* 候选窗鼠标事件回路：数字选词/翻页 → 引擎键（同一渲染路径）。
+ * 薄壳保护（T-030e A1）：本链在 OnKeyDown 壳外（从 WndProc 来）；
+ * __try 体仅 POD 局部（C2712）。 */
 void TypeliteTSF::mouseKeyTrampoline(uint32_t key, void *user) {
     TypeliteTSF *self = (TypeliteTSF *)user;
     if (self->last_ctx_ == NULL)
         return;
-    TLProtoResponse resp;
-    BOOL eaten = FALSE;
-    self->sendEngineKey(self->last_ctx_, key, 0, &eaten, &resp);
-    if (eaten)
-        self->applyResult(self->last_ctx_, resp, 0);
+    __try {
+        TLProtoResponse resp;
+        BOOL eaten = FALSE;
+        self->sendEngineKey(self->last_ctx_, key, 0, &eaten, &resp);
+        if (eaten)
+            self->applyResult(self->last_ctx_, resp, 0);
+    } __except (tlseh::crash_filter(GetExceptionInformation(),
+                                  "mouseKeyTrampoline")) {
+        self->crash_cleanup("mouseKeyTrampoline");
+    }
 }
 
 /* T-030c：候选刷新（位置随插入点，防溢出翻转由 CandWindow 负责） */
 void TypeliteTSF::updateCandidates(ITfContext *ctx, const TLResult &r) {
+    if (no_cand_) /* T-030e D1：排查轴 1（TL_TSF_NOCAND=1）禁用候选窗 */
+        return;
     if (r.candidate_count <= 0) {
         candwin_.hide();
         return;
@@ -350,7 +544,7 @@ void TypeliteTSF::updateCandidates(ITfContext *ctx, const TLResult &r) {
     if (getCaretRect(ctx, &anchor)) {
         candwin_.update(r, anchor);
     } else {
-        /* 取不到光标（个别宿主）：屏幕左下角兜底，宁显示不消失 */
+        /* 取不到光标（个别宿主）：屏幕左下角兑底，宁显示不消失 */
         RECT fallback = {0, 0, 0, 0};
         candwin_.update(r, fallback);
     }
@@ -358,6 +552,13 @@ void TypeliteTSF::updateCandidates(ITfContext *ctx, const TLResult &r) {
 
 void TypeliteTSF::applyResult(ITfContext *ctx, const TLProtoResponse &resp,
                               uint32_t vk) {
+    if (no_composition_) {
+        /* T-030e D1（审查 M4）：排查轴 2——跳过全部 EditSession，
+         * 键被吞但不上屏；用于把闪退二分到「组合串链 vs 候选窗」 */
+        TLOG("applyResult: NOCOMPOSITION mode, vk=%u (no-op)",
+             (unsigned)vk);
+        return;
+    }
     const TLResult &r = resp.result;
 
     switch (r.action) {

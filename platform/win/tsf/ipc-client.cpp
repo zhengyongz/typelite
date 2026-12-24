@@ -4,12 +4,17 @@
 
 namespace typelite {
 
-/* 读写超时：正常往返亚毫秒级；server 冷启拉词典 ~0.5s。
- * 按键路径给 300ms（覆盖按需拉起后的首键等待），超时即断链直通。 */
-static const DWORD kIoTimeoutMs = 300;
-/* 拉起 server 后等待管道就绪的轮询参数 */
-static const int kSpawnWaitRounds = 30; /* ×50ms = 1.5s 上限 */
-static const DWORD kSpawnWaitStep = 50;
+/* 读写超时（T-030e M1 按审查重算）：正常往返亚毫秒级；写 40ms /
+ * 读 80ms 覆盖调度抖动。超时路径 = 40 + 50（取消收尾）= 90ms/段，
+ * 单键最坏（写读都超时）240ms 级，比原 300×2×2=1200ms 收敛 5 倍。
+ * server 冷启拉词典 ~0.5s 不指望首键等到：spawn 后只轻探 3×30ms，
+ * 连不上即本键直通（server 起来后下一键自然连上）。 */
+static const DWORD kWriteTimeoutMs = 40;
+static const DWORD kReadTimeoutMs = 80;
+static const DWORD kCancelWaitMs = 50; /* CancelIoEx 后的收尾等待 */
+/* 拉起 server 后的轻探：不阻塞 UI 线程（原 30×50ms=1.5s 同步轮询） */
+static const int kSpawnProbeRounds = 3;
+static const DWORD kSpawnProbeStep = 30;
 
 /* 本 DLL 数据段内锚点：GetModuleHandleEx 定位模块用（数据指针 cast
  * 到 LPCWSTR 无警告；函数指针 cast 会触发 C4191） */
@@ -76,12 +81,14 @@ bool IpcClient::ensure_connected() {
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess); /* 不持有句柄：server 常驻，随需自杀于卸载 */
 
-    for (int i = 0; i < kSpawnWaitRounds; ++i) {
+    /* T-030e M1：spawn 后不再同步轮询等管道就绪（原 1.5s 阻塞 UI
+     * 线程）——仅轻探 ~90ms，连不上则本键直通，下一键自然连上 */
+    for (int i = 0; i < kSpawnProbeRounds; ++i) {
         pipe_ = CreateFileW(TL_PIPE_NAME_W, GENERIC_READ | GENERIC_WRITE, 0,
                             NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
         if (pipe_ != INVALID_HANDLE_VALUE)
             return true;
-        Sleep(kSpawnWaitStep);
+        Sleep(kSpawnProbeStep);
     }
     return false;
 }
@@ -110,9 +117,9 @@ bool IpcClient::send_request(uint32_t cmd, uint32_t key, uint32_t mods,
         pipe_ = INVALID_HANDLE_VALUE;
         return false;
     }
-    if (WaitForSingleObject(event_, kIoTimeoutMs) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(event_, kWriteTimeoutMs) != WAIT_OBJECT_0) {
         CancelIoEx(pipe_, NULL); /* 丢弃未完成的请求，断链保平安 */
-        WaitForSingleObject(event_, kIoTimeoutMs);
+        WaitForSingleObject(event_, kCancelWaitMs); /* 仅收尾，不等满超时 */
         CloseHandle(pipe_);
         pipe_ = INVALID_HANDLE_VALUE;
         return false;
@@ -135,9 +142,9 @@ bool IpcClient::send_request(uint32_t cmd, uint32_t key, uint32_t mods,
         pipe_ = INVALID_HANDLE_VALUE;
         return false;
     }
-    if (WaitForSingleObject(event_, kIoTimeoutMs) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(event_, kReadTimeoutMs) != WAIT_OBJECT_0) {
         CancelIoEx(pipe_, NULL);
-        WaitForSingleObject(event_, kIoTimeoutMs);
+        WaitForSingleObject(event_, kCancelWaitMs); /* 仅收尾，不等满超时 */
         CloseHandle(pipe_);
         pipe_ = INVALID_HANDLE_VALUE;
         return false;

@@ -23,6 +23,11 @@
 
 #include <string>
 
+/* llvm-mingw 头缺此宏（真 SDK 在 msctf.h）；公开稳定常量 */
+#ifndef TF_ES_SYNCHRONOUS
+#define TF_ES_SYNCHRONOUS ((DWORD)0x1)
+#endif
+
 namespace {
 
 /* ---------- session 基类：IUnknown + 引用持有 ---------- */
@@ -220,12 +225,17 @@ private:
     BOOL clear_;
 };
 
-/* ---------- Anchor：取插入点屏幕矩形（候选窗定位，T-030c） ---------- */
+/* ---------- Anchor：取插入点屏幕矩形（候选窗定位，T-030c） ----------
+ * T-030e H1 修正（审查 🔴）：原实现把调用方栈上局部变量的地址交给
+ * ASYNCDONTCARE 的 EditSession——session 延后执行时写已销毁的栈内存
+ * （野指针写，宿主闪退的确定性根因）。现改为写 TypeliteTSF 成员
+ * anchor_rect_（生命周期与对象一致），并优先同步执行（返回值语义
+ * = 本轮是否拿到有效锚点）；宿主锁被占时退异步、本轮沿用旧值。 */
 
 class AnchorSession : public SessionBase {
 public:
-    AnchorSession(TypeliteTSF *tsf, ITfContext *ctx, RECT *out)
-        : SessionBase(tsf, ctx), out_(out) {}
+    AnchorSession(TypeliteTSF *tsf, ITfContext *ctx)
+        : SessionBase(tsf, ctx) {}
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) {
         ITfContextView *view = NULL;
@@ -254,7 +264,8 @@ public:
                     rc.right = pt2.x;
                     rc.bottom = pt2.y;
                 }
-                *out_ = rc;
+                tsf_->setAnchorRect(rc); /* 写成员：异步也安全（H1） */
+                return S_OK;
             } else {
                 hr = E_FAIL;
             }
@@ -262,51 +273,74 @@ public:
         view->Release();
         return SUCCEEDED(hr) ? S_OK : E_FAIL;
     }
-
-private:
-    RECT *out_;
 };
 
 } /* namespace */
 
-/* ================= TypeliteTSF 组合串门面（头文件声明） ================ */
+/* ================ TypeliteTSF 组合串门面（头文件声明） ================
+ * T-030e H2a（审查 🔴）：五处 RequestEditSession 的返回值原全部丢弃
+ * ——受理失败（TF_E_SYNCHRONOUS/E_FAIL 等）完全静默，"键被吃了
+ * 但什么都没上屏"的直接实现层。现全部检查并落日志；门面返回 BOOL。 */
 
-void TypeliteTSF::startComposition(ITfContext *ctx) {
+BOOL TypeliteTSF::startComposition(ITfContext *ctx) {
     if (composition_ != NULL || ctx == NULL)
-        return;
+        return TRUE;
     StartSession *s = new StartSession(this, ctx);
     HRESULT hr;
     ctx->RequestEditSession(client_id_, s,
                             TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     s->Release();
+    if (FAILED(hr)) {
+        TLOG("startComposition: RequestEditSession failed 0x%08lX",
+             (unsigned long)hr);
+        return FALSE;
+    }
+    return TRUE;
 }
 
-void TypeliteTSF::endComposition(ITfContext *ctx, BOOL clear) {
+BOOL TypeliteTSF::endComposition(ITfContext *ctx, BOOL clear) {
     if (ctx == NULL)
-        return;
+        return FALSE;
     EndSession *s = new EndSession(this, ctx, composition_, clear);
     HRESULT hr;
     ctx->RequestEditSession(client_id_, s,
                             TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     s->Release();
+    if (FAILED(hr)) {
+        TLOG("endComposition: RequestEditSession failed 0x%08lX",
+             (unsigned long)hr);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 BOOL TypeliteTSF::getCaretRect(ITfContext *ctx, RECT *out) {
-    if (ctx == NULL || out == NULL)
-        return FALSE;
-    memset(out, 0, sizeof(*out));
-    AnchorSession *s = new AnchorSession(this, ctx, out);
-    HRESULT hr;
-    ctx->RequestEditSession(client_id_, s, TF_ES_ASYNCDONTCARE | TF_ES_READ,
-                            &hr);
-    s->Release();
-    return SUCCEEDED(hr);
+    /* H1：锚点写成员（anchor_rect_），返回值 = 是否有可用锚点（本轮
+     * 同步成功或上轮有效值）；不再把栈地址交给 session。 */
+    if (ctx != NULL) {
+        AnchorSession *s = new AnchorSession(this, ctx);
+        HRESULT hr;
+        ctx->RequestEditSession(client_id_, s, TF_ES_SYNCHRONOUS | TF_ES_READ,
+                                 &hr);
+        if (FAILED(hr)) {
+            /* 宿主编辑锁被占：退异步（写成员安全），本轮沿用旧锚点 */
+            ctx->RequestEditSession(client_id_, s,
+                                    TF_ES_ASYNCDONTCARE | TF_ES_READ, &hr);
+        }
+        s->Release();
+        if (FAILED(hr))
+            TLOG("getCaretRect: RequestEditSession failed 0x%08lX",
+                 (unsigned long)hr);
+    }
+    if (out != NULL)
+        *out = anchor_rect_;
+    return anchor_valid_;
 }
 
-void TypeliteTSF::updatePreeditText(ITfContext *ctx, const wchar_t *text,
+BOOL TypeliteTSF::updatePreeditText(ITfContext *ctx, const wchar_t *text,
                                     LONG len) {
     if (ctx == NULL || text == NULL || len <= 0)
-        return;
+        return FALSE;
     /* len 是 wchar 数；wstring 构造按长度截断（不依赖 NUL） */
     UpdateSession *s =
         new UpdateSession(this, ctx, std::wstring(text, (size_t)len));
@@ -314,18 +348,30 @@ void TypeliteTSF::updatePreeditText(ITfContext *ctx, const wchar_t *text,
     ctx->RequestEditSession(client_id_, s,
                             TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     s->Release();
+    if (FAILED(hr)) {
+        TLOG("updatePreeditText: RequestEditSession failed 0x%08lX",
+             (unsigned long)hr);
+        return FALSE;
+    }
+    return TRUE;
 }
 
-void TypeliteTSF::insertText(ITfContext *ctx, const wchar_t *text,
-                             LONG len) {
+BOOL TypeliteTSF::insertText(ITfContext *ctx, const wchar_t *text,
+                              LONG len) {
     if (ctx == NULL || text == NULL || len <= 0)
-        return;
+        return FALSE;
     InsertSession *s =
         new InsertSession(this, ctx, std::wstring(text, (size_t)len));
     HRESULT hr;
     ctx->RequestEditSession(client_id_, s,
                             TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     s->Release();
+    if (FAILED(hr)) {
+        TLOG("insertText: RequestEditSession failed 0x%08lX",
+             (unsigned long)hr);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 void TypeliteTSF::abortComposition(ITfContext *ctx) {
